@@ -137,3 +137,20 @@
 @media(prefers-reduced-motion:reduce) { .military-explosion-flash { animation:none; opacity:.8; } .military-explosion-ring { display:none; } }
 /* 23 Nov 2026: przywrócenie regionu dawnemu państwu / wskrzeszenie państwa (zamiast aneksji) */
 .land-button.land-restore{margin-left:6px;background:#2c7a4b;border-color:#1f5e38}
+
+/* 28 Nov 2026: okno „Przeprowadź desant” — karty okrętów bazy */
+.landing-fleet{display:grid;gap:10px;margin:0 0 6px}
+.landing-vessel{display:grid;gap:6px;padding:10px 12px;border:1px solid #cdd7e3;border-radius:8px;background:#f7f9fc;cursor:pointer}
+.landing-vessel:has(input:checked){border-color:#1E3A5F;box-shadow:0 0 0 2px #1e3a5f33;background:#eef3fa}
+.landing-vessel>input[type=radio]{position:absolute;opacity:0;pointer-events:none}
+.landing-vessel:focus-within{outline:2px solid #1E3A5F;outline-offset:2px}
+.landing-vessel-head{display:flex;align-items:center;gap:10px}
+.landing-vessel-head strong{font-size:15px}
+.landing-level{margin-left:auto;padding:2px 8px;border-radius:999px;background:#1E3A5F;color:#fff;font-size:12px;font-weight:700}
+.landing-stats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+.landing-stat{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.landing-vessel .landing-upgrade{justify-self:start;min-height:32px;padding:5px 12px;border:1px solid #1E3A5F;border-radius:6px;background:#fff;color:#1E3A5F;font-size:13px;font-weight:700;cursor:pointer}
+.landing-vessel .landing-upgrade:disabled{opacity:.55;cursor:not-allowed}
+.landing-vessel .military-health span{font-size:12px}
+.landing-note{margin-top:8px;font-size:13px;color:#3d4b5c}
+#military-dialog-fields h3{margin:12px 0 6px;font-size:14px}

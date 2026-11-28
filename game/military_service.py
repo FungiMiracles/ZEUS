@@ -221,6 +221,11 @@ def change_defense(user_id, action, data):
             from game.missile_defense import change_defense_system
             change_defense_system(session,country.PANSTWO_ID,action,data)
             return
+        if action in ('landing','upgrade_vessel'):
+            # 28 Nov 2026: desant z okrętu wojennego i ulepszenie okrętu (game.naval_landing)
+            from game import naval_landing
+            if action=='landing':return naval_landing.launch(session,country.PANSTWO_ID,user_id,data,game_now())
+            naval_landing.upgrade(session,country.PANSTWO_ID,data,game_now());return
         if action in ('sail','sail_carrier','return_vessel','redirect_vessel','rename_vessel'):
             from game.military_navy import change_vessel
             change_vessel(session,country.PANSTWO_ID,action,data,game_now())

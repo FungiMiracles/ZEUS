@@ -140,6 +140,13 @@ class MilitaryVessel(db.Model):
     # Lotniskowiec (12 Nov 2026): myśliwce zarezerwowane w bazie powietrznej air_base_id (najwyżej 5).
     fighters = db.Column(db.Integer, nullable=False, default=0, server_default=db.text('0'))
     air_base_id = db.Column(db.Integer, db.ForeignKey('game_military_bases.id',ondelete='SET NULL'))
+    # 28 Nov 2026: desant (game.naval_landing) — poziom okrętu wojennego (prędkość, ładowność, czas na morzu), termin powrotu,
+    # przymusowy powrót (bez zmiany kursu) i miejsce zejścia wojsk na ląd.
+    level = db.Column(db.Integer, nullable=False, default=1, server_default=db.text('1'))
+    sea_until = db.Column(db.DateTime)
+    forced_return = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text('0'))
+    landing_x = db.Column(db.Double)
+    landing_y = db.Column(db.Double)
     __table_args__ = (db.CheckConstraint("kind IN ('warships','submarines','carriers')",name='ck_vessel_kind'),
         db.CheckConstraint("status IN ('sailing','stationed','returning','docked','sunk')",name='ck_vessel_status'), db.CheckConstraint('health BETWEEN 0 AND 100',name='ck_vessel_health'), {'mysql_engine':'InnoDB'})
 

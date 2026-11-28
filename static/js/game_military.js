@@ -469,6 +469,13 @@
             if(control.disabled)control.title=base.position?'Wszystkie jednostki tego rodzaju są w rejsie albo baza nie ma ich w garnizonie.':'Najpierw wskaż lokalizację bazy.';
         }
         if(base.kind==='naval')carrierButton(base,parent);
+        if(base.kind==='naval'&&config.landing&&base.countryId===config.countryId){
+            // 28 Nov 2026: desant z okrętu wojennego stacjonującego w bazie
+            const control=button('Przeprowadź desant',()=>landingDialog(base),parent,config.landing.icon);
+            const reason=!config.landing.available?'Wymaga technologii „Desant wojsk” (Badania i rozwój).':!config.enemyIds.length?'Desant jest możliwy tylko w czasie wojny.'
+                :!base.position||base.health<=0?'Baza musi być sprawna i umieszczona na mapie.':'';
+            if(reason){control.disabled=true;control.title=reason;}
+        }
         // 26 Nov 2026: wyniesienie satelity szpiegowskiego na orbitę z własnej bazy lotniczej w kraju
         if(config.mode==='defense'&&base.kind==='air'&&config.satellite?.available&&window.GameSatellites){
             const sat=config.satellite,missiles=config.missiles?.long?.count||0;
@@ -693,6 +700,66 @@
         control.disabled=!base.position||!(config.carriersAvailable>0)||!airBasesWithFighters().length;
         return control;
     }
+    // 28 Nov 2026: okno desantu — okręty bazy (poziom, ładowność, prędkość, życie), ulepszenie, ładunek i obowiązkowy cel.
+    async function landingDialog(base,chosenId=null){
+        let data;
+        try{const response=await fetch(config.landing.fleetUrl.replace(/0$/,String(base.id)),{credentials:'same-origin',headers:{Accept:'application/json'}});
+            data=await response.json();if(!response.ok)throw new Error(data.error||'Nie udało się wczytać okrętów bazy.');}
+        catch(error){document.getElementById('military-feedback').textContent=error.message;return;}
+        const icons=config.landing.icons,unitLabels={soldiers:'Żołnierze',tanks:'Czołgi',armored:'Wozy opancerzone'};
+        const stat=(icon,text,label)=>{const box=make('span',null,'landing-stat');const img=image(icon,'');img.width=20;img.height=20;box.append(img,make('span',text));if(label)box.title=label;return box;};
+        modal('Przeprowadź desant — '+baseName(base),()=>{
+            const confirm=document.getElementById('military-dialog-confirm');confirm.textContent='Wypłyń z desantem';
+            if(!data.vessels.length){fields.append(make('p','W bazie nie stoi żaden okręt wojenny. Okręty w rejsie wrócą do bazy, zanim będzie można je wybrać.'));confirm.disabled=true;return;}
+            if(!data.targets.length){fields.append(make('p','Brak celów desantu: potrzebna trwająca wojna z państwem, którego miasta lub znane z wywiadu bazy można zaatakować.'));confirm.disabled=true;return;}
+            const list=make('div',null,'landing-fleet');list.setAttribute('role','radiogroup');list.setAttribute('aria-label','Okręty wojenne w bazie');
+            const inputs={};
+            for(const vessel of data.vessels){
+                const card=make('label',null,'landing-vessel');const radio=make('input');radio.type='radio';radio.name='vessel_id';radio.value=vessel.id;radio.required=true;
+                if(vessel.id===(chosenId??data.vessels[0].id))radio.checked=true;
+                const head=make('div',null,'landing-vessel-head');const img=image(icons.warship,'');img.width=34;img.height=34;
+                head.append(img,make('strong',vessel.name),make('span',`Poziom ${vessel.level}`,'landing-level'));
+                const stats=make('div',null,'landing-stats');
+                for(const unit of ['soldiers','tanks','armored'])stats.append(stat(icons[unit],`${vessel.cargo[unit]} / ${vessel.capacity[unit]}`,`${unitLabels[unit]} na okręcie / najwięcej`));
+                stats.append(stat(icons.speed,`${vessel.speed} km/h`,'Prędkość okrętu'),stat(icons.time,`${vessel.seaMonths} mies.`,'Najdłuższy czas na morzu (miesiące Entendy)'));
+                card.append(radio,head,stats,healthBar(vessel.health));
+                if(vessel.upgradeCost){
+                    const upgrade=make('button',`Ulepsz do poziomu ${vessel.level+1} — ${number(vessel.upgradeCost)} ROI`,'landing-upgrade');upgrade.type='button';
+                    const next=data.levels[String(vessel.level+1)];upgrade.title=`Poziom ${vessel.level+1}: ${next.speed} km/h, ${next.soldiers} żołnierzy, ${next.tanks} czołgów, ${next.armored} wozów, ${next.months} mies. na morzu. Koszt z budżetu sił zbrojnych.`;
+                    if(Number(vessel.upgradeCost)>Number(data.budgetAvailable)){upgrade.disabled=true;upgrade.title='Za mało środków w budżecie sił zbrojnych.';}
+                    upgrade.onclick=async event=>{event.preventDefault();upgrade.disabled=true;
+                        try{const response=await fetch(config.changeUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':config.csrf},body:JSON.stringify({action:'upgrade_vessel',vessel_id:vessel.id})});
+                            const result=await response.json();if(!response.ok)throw new Error(result.error||'Nie udało się ulepszyć okrętu.');dialog.close();landingDialog(base,vessel.id);}
+                        catch(error){document.getElementById('military-dialog-error').textContent=error.message;upgrade.disabled=false;}};
+                    card.append(upgrade);
+                }
+                radio.onchange=()=>limits();list.append(card);
+            }
+            fields.append(make('h3','Okręty w bazie'),list,make('h3','Ładunek'));
+            const available={soldiers:data.soldiers,tanks:data.equipment.tanks,armored:data.equipment.armored};
+            for(const unit of ['soldiers','tanks','armored'])inputs[unit]=input(`${unitLabels[unit]} (dostępne: ${number(available[unit])}${unit==='soldiers'?' w bazie':' w zasobach państwa'})`,unit,0,0);
+            const target=make('select');target.name='target';target.required=true;const empty=make('option','— wybierz cel desantu —');empty.value='';target.append(empty);
+            const groups=new Map();
+            for(const item of data.targets){if(!groups.has(item.country)){const group=make('optgroup');group.label=item.country||'Państwo';groups.set(item.country,group);target.append(group);}
+                const option=make('option',`${item.kind==='city'?'Miasto':'Baza'}: ${item.name}${item.ownerId!==item.countryId?' (wyzwolenie)':''}`);option.value=`${item.kind}:${item.id}`;groups.get(item.country).append(option);}
+            const targetRow=make('label','Cel desantu (miasto albo baza)');targetRow.append(target);fields.append(make('h3','Cel'),targetRow);
+            const note=make('p',null,'landing-note');fields.append(note);
+            function limits(){
+                const vessel=data.vessels.find(v=>String(v.id)===new FormData(document.getElementById('military-dialog-form')).get('vessel_id'))||data.vessels[0];
+                for(const unit of ['soldiers','tanks','armored']){const max=Math.min(vessel.capacity[unit],available[unit]);inputs[unit].max=String(max);if(Number(inputs[unit].value)>max)inputs[unit].value=String(max);}
+                const units=Object.fromEntries(['soldiers','tanks','armored'].map(unit=>[unit,Number(inputs[unit].value)||0]));
+                const extra=Number(config.landWar?.gdpPerCapita||0)*0.01,cost=Object.entries(units).reduce((sum,[unit,count])=>sum+(Number(config.landing.unitCosts[unit])+extra)*count,0);
+                note.textContent=`Okręt popłynie do wybrzeża najbliższego celowi (${vessel.speed} km/h); wojska zejdą na ląd i resztę drogi przejdą lądem. Okręt może przebywać na morzu ${vessel.seaMonths} mies. Entendy, potem sam wróci do bazy. Koszt desantu: ${number(Math.round(cost))} ROI z budżetu sił zbrojnych.`;
+            }
+            for(const unit of ['soldiers','tanks','armored'])inputs[unit].addEventListener('input',limits);
+            limits();
+        },formData=>{
+            const [kind,id]=String(formData.get('target')||'').split(':');
+            if(!kind||!id)throw new Error('Wybierz cel desantu.');
+            return post({action:'landing',base_id:base.id,vessel_id:Number(formData.get('vessel_id')),soldiers:Number(formData.get('soldiers'))||0,tanks:Number(formData.get('tanks'))||0,
+                armored:Number(formData.get('armored'))||0,target_kind:kind,target_id:Number(id),request_id:(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`)});
+        });
+    }
     function currentGameTime(){return MilitaryFlightMath.gameTime(gameAnchor,realAnchor,performance.now(),config.timeMultiplier);}
     function shipPosition(vessel,now){
         return window.GameTradeNavigation.position(vessel,now);
@@ -711,6 +778,9 @@
         button('Wskaż nowy kierunek',()=>{cancelLocation();redirecting=vessel;map.getContainer().classList.add('military-locating');
             document.getElementById('military-location-status').textContent=`${vesselName(vessel)}: wskaż nowy punkt na wodzie. Trasa ominie lądy.`;document.getElementById('military-location-cancel').hidden=false;},parent);
         button('Powrót do bazy',()=>{refreshState().catch(()=>{}).then(()=>modal('Wybierz bazę morską',()=>choose('Baza docelowa','base_id',config.bases.filter(b=>b.kind==='naval'&&b.position&&b.health>0).map(b=>[b.id,baseName(b)])),data=>post({action:'return_vessel',vessel_id:vessel.id,base_id:Number(data.get('base_id'))})));},parent);
+        // 28 Nov 2026: okręt z desantem na pokładzie albo w przymusowym powrocie (koniec czasu na morzu) nie zmienia kursu
+        const locked=vessel.forcedReturn?'Okręt wraca do bazy po upływie czasu na morzu — kursu nie można zmienić.':vessel.cargo?'Okręt przewozi desant — kurs można zmienić po zejściu wojsk na ląd.':'';
+        if(locked)for(const node of parent.querySelectorAll('button')){if(/^(Wskaż nowy kierunek|Powrót do bazy)/.test(node.textContent.trim())){node.disabled=true;node.title=locked;}}
         if(vessel.kind==='carriers')return;   // z lotniskowca: „Bombarduj z powietrza” przy celu
         const launch=button('Wystrzel rakiety',()=>{selectedVessel=vessel;if(config.mode==='defense'){sessionStorage.setItem('military-vessel',vessel.id);location.href=config.warUrl;}else{document.getElementById('military-feedback').textContent=`Wybrano okręt #${vessel.id}. Kliknij miasto lub region celu, następnie „Zaatakuj z okrętu”.`;if(selected)showRegion(selected,selectedCity,selectedTarget);}},parent,config.attackIcons?.naval);
         launch.disabled=vessel.status==='returning'||!config.enemyIds.length;
@@ -730,7 +800,7 @@
             const route=(vessel.status==='sailing'||vessel.status==='returning')?L.polyline((vessel.route||[vessel.source,vessel.target]).map(p=>[p[1],p[0]]),{color:'#ffffff',dashArray:'5 5',weight:2,opacity:.85,interactive:false}):null;
             const symbol=make('div',null,'military-vessel-symbol military-map-badge military-map-vessel');symbol.append(image(config.vesselIcons[vessel.kind]));const life=make('progress');life.className='map-health-bar';life.max=100;life.value=vessel.health;window.GameHealth?.paint(life,vessel.health);symbol.append(life);
             if(vessel.countryId!==config.countryId){const flag=image(config.flags[String(vessel.countryId)],config.countries[String(vessel.countryId)]);flag.className='military-vessel-flag';symbol.append(flag);}
-            const marker=bindObjectTooltip(L.marker([position[1],position[0]],{icon:L.divIcon({html:symbol,className:'military-vessel military-map-marker',iconSize:[28,28],iconAnchor:stackAnchor(vessel)}),zIndexOffset:1700}),make('span',`${vessel.countryId!==config.countryId?(config.countries[String(vessel.countryId)]||'Obce państwo')+' · ':''}${vesselName(vessel)} · życie: ${vessel.health}/100 · ${vessel.status==='returning'?'powrót do bazy':vessel.status==='sailing'?'w rejsie':'na pozycji'} · ${config.vesselSpeed} km/h${vessel.kind==='carriers'&&vessel.countryId===config.countryId?` · myśliwce: ${(vessel.fighters||0)-(vessel.busyFighters||0)} wolne z ${vessel.fighters||0}`:''}`)).addTo(shipLayer);
+            const marker=bindObjectTooltip(L.marker([position[1],position[0]],{icon:L.divIcon({html:symbol,className:'military-vessel military-map-marker',iconSize:[28,28],iconAnchor:stackAnchor(vessel)}),zIndexOffset:1700}),make('span',`${vessel.countryId!==config.countryId?(config.countries[String(vessel.countryId)]||'Obce państwo')+' · ':''}${vesselName(vessel)} · życie: ${vessel.health}/100 · ${vessel.status==='returning'?(vessel.forcedReturn?'powrót do bazy (koniec czasu na morzu)':'powrót do bazy'):vessel.status==='sailing'?(vessel.cargo?'w rejsie z desantem':'w rejsie'):'na pozycji'} · ${vessel.kind==='warships'?`poziom ${vessel.level||1} · `:''}${vessel.speed||config.vesselSpeed} km/h${vessel.cargo?` · desant: ${vessel.cargo.soldiers} żołnierzy, ${vessel.cargo.tanks} czołgów, ${vessel.cargo.armored} wozów`:''}${vessel.kind==='carriers'&&vessel.countryId===config.countryId?` · myśliwce: ${(vessel.fighters||0)-(vessel.busyFighters||0)} wolne z ${vessel.fighters||0}`:''}`)).addTo(shipLayer);
             if(route){const sync=()=>{if(marker.isTooltipOpen()||window.GameRadialMenu?.key()===`vessel:${vessel.id}`)route.addTo(shipLayer);else route.remove();};marker.on('tooltipopen click',()=>route.addTo(shipLayer)).on('tooltipclose',()=>setTimeout(sync,0));}
             marker.on('click',()=>{
                 if(vessel.countryId!==config.countryId){
@@ -978,7 +1048,7 @@
     updateFlights(config.flights,config.gameNow);drawShips();drawCargoShips();drawDefenses();
     const requested=Number(new URLSearchParams(location.search).get('base'));
     const requestedBase=config.bases.find(base=>base.id===requested);if(requestedBase&&config.mode==='defense')selectObject('base',requestedBase,false);
-    map.on('click',event=>{if(locating)saveLocation(event.latlng);else if(redirecting){const request={action:'redirect_vessel',vessel_id:redirecting.id,x:event.latlng.lng,y:event.latlng.lat};modal('Zmienić kierunek okrętu?',()=>fields.append(make('p',`${vesselName(redirecting)} popłynie z obecnej pozycji do wskazanego punktu (${config.vesselSpeed} km/h Entendy).`)),()=>post(request));}else if(sailing){const request=sailing.kind==='carriers'?{action:'sail_carrier',base_id:sailing.base.id,...sailing.extra,x:event.latlng.lng,y:event.latlng.lat}:{action:'sail',base_id:sailing.base.id,vessel_kind:sailing.kind,x:event.latlng.lng,y:event.latlng.lat};modal('Wysłać okręt?',()=>fields.append(make('p',`Prędkość: ${config.vesselSpeed} km/h Entendy. Okręt popłynie do wskazanego punktu.`)),()=>post(request));}});
+    map.on('click',event=>{if(locating)saveLocation(event.latlng);else if(redirecting){const request={action:'redirect_vessel',vessel_id:redirecting.id,x:event.latlng.lng,y:event.latlng.lat};modal('Zmienić kierunek okrętu?',()=>fields.append(make('p',`${vesselName(redirecting)} popłynie z obecnej pozycji do wskazanego punktu (${redirecting.speed||config.vesselSpeed} km/h Entendy).`)),()=>post(request));}else if(sailing){const request=sailing.kind==='carriers'?{action:'sail_carrier',base_id:sailing.base.id,...sailing.extra,x:event.latlng.lng,y:event.latlng.lat}:{action:'sail',base_id:sailing.base.id,vessel_kind:sailing.kind,x:event.latlng.lng,y:event.latlng.lat};modal('Wysłać okręt?',()=>fields.append(make('p',`Prędkość: ${config.vesselSpeed} km/h Entendy. Okręt popłynie do wskazanego punktu.`)),()=>post(request));}});
     setInterval(()=>{if(!document.hidden)refreshState();},5000);
     if(window.ResizeObserver)new ResizeObserver(()=>{map.invalidateSize({pan:false});if(framedRegion)fitRegion(framedRegion);}).observe(map.getContainer());
 })();

@@ -34,6 +34,8 @@ class LandArmy(db.Model):
     target_y = db.Column(db.Double)
     # 26 Nov 2026: droga przemarszu po lądzie [[x, y], …] (game.land_routes); NULL — armie sprzed zmiany (odcinek prosty)
     route = db.Column(db.JSON)
+    # 28 Nov 2026: desant — okręt wojenny przewożący armię (status EMBARKED do zejścia na ląd), game.naval_landing
+    vessel_id = db.Column(db.Integer, db.ForeignKey('game_military_vessels.id', ondelete='SET NULL'), index=True)
     distance_km = db.Column(db.Double, nullable=False, default=0)
     speed_kmh = db.Column(db.Integer, nullable=False, default=0)
     starts_at = db.Column(db.DateTime, nullable=False)

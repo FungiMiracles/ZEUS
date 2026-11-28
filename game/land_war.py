@@ -32,7 +32,7 @@ SPEED_ARMORED=80
 ANNEX_DAYS=30
 GDP_SOURCE='ANEKSJA'
 TARGET_BASE_KINDS=('land','naval','air')
-LIVE=('MARCHING','DEFENDING','OCCUPYING','RETURNING')   # RETURNING: anulowany przemarsz — powrót do bazy (22 Nov 2026)
+LIVE=('MARCHING','DEFENDING','OCCUPYING','RETURNING','EMBARKED')   # RETURNING: anulowany przemarsz — powrót do bazy (22 Nov 2026); EMBARKED: desant na okręcie (28 Nov 2026)
 _random=secrets.SystemRandom()
 
 
@@ -1008,6 +1008,64 @@ def annexed_gdp(session,owner_id,region_id):
     return int((Decimal(int(gdp))*people/Decimal(int(population))).to_integral_value())
 
 
+def seize_foreign_bases(session,region_ids,annexer,moment,notify_owners=True,only=None):
+    """28 Nov 2026 (administrator): bazy innych państw na terytorium przejętym przez `annexer` (aneksja regionu albo utrata
+    suwerenności przez gospodarza) przechodzą na zwycięzcę razem z żołnierzami i sprzętem garnizonu oraz okrętami stojącymi
+    w porcie. Dotychczasowy właściciel traci je ze swoich zasobów; okręty tej bazy będące na morzu zostają przy nim bez portu
+    macierzystego. Pozwolenia na bazy w tych regionach wygasają. Bazy okupowane rozlicza okupacja (annex)."""
+    from game.military_service import BASES,RESOURCES
+    from game.governance import controller_id,army_for_country
+    from game.military_models import MilitaryVessel,MissileDefense
+    from game.models import utc_now
+    region_ids=list(region_ids)
+    if not region_ids:return []
+    seized=[]
+    for base in session.scalars(select(MilitaryBase).where(MilitaryBase.region_id.in_(region_ids),MilitaryBase.panstwo_id!=annexer).order_by(MilitaryBase.id).with_for_update()):
+        old=base.panstwo_id
+        if only is not None and base.id not in only:continue   # korekta wsteczna: wyłącznie wskazane bazy
+        if controller_id(session,old)==annexer or active_occupation(session,'base',base.id) is not None:continue
+        label,base_field,soldier_field=BASES[base.kind]
+        afloat=list(session.scalars(select(MilitaryVessel).where(MilitaryVessel.base_id==base.id,MilitaryVessel.status.in_(['sailing','stationed','returning'])).with_for_update()))
+        garrison={resource:int(count or 0) for resource,count in (base.garrison or {}).items()}
+        for vessel in afloat:
+            if vessel.kind in garrison:garrison[vessel.kind]=max(0,garrison[vessel.kind]-1)
+            vessel.base_id=None   # okręt na morzu zostaje przy właścicielu, bez portu macierzystego
+        old_army=army_for_country(session,old,lock=True);new_army=army_for_country(session,annexer,lock=True)
+        if new_army is None:
+            new_army=Wojsko(panstwo_id=annexer);session.add(new_army);session.flush()
+        for resource,count in garrison.items():
+            if not count:continue
+            if resource=='warheads':
+                from game.nuclear import change_total
+                change_total(session,old,-count);change_total(session,annexer,count);continue
+            field=soldier_field if resource=='soldiers' else RESOURCES[resource][1]
+            if not field:continue
+            if old_army is not None:setattr(old_army,field,max(0,(getattr(old_army,field) or 0)-count))
+            setattr(new_army,field,(getattr(new_army,field) or 0)+count)
+        if base_field:
+            if old_army is not None:setattr(old_army,base_field,max(0,(getattr(old_army,base_field) or 0)-1))
+            setattr(new_army,base_field,(getattr(new_army,base_field) or 0)+1)
+        for vessel in session.scalars(select(MilitaryVessel).where(MilitaryVessel.base_id==base.id,MilitaryVessel.status=='docked').with_for_update()):vessel.panstwo_id=annexer
+        for defense in session.scalars(select(MissileDefense).where(MissileDefense.target_kind=='base',MissileDefense.target_id==base.id).with_for_update()):defense.panstwo_id=annexer
+        session.execute(update(LandArmy).where(LandArmy.source_base_id==base.id,LandArmy.panstwo_id==old).values(source_base_id=None))
+        base.panstwo_id=annexer;base.garrison=garrison
+        seized.append({'base':base.id,'from':old,'garrison':garrison})
+        if notify_owners:
+            name=base.name or f'{label} #{base.id}';who=names(session,old,annexer)
+            notify(session,old,f'Utraciliśmy bazę {name}: teren, na którym stała, przeszedł pod władanie państwa {who.get(annexer,"przeciwnika")}. Garnizon i sprzęt bazy przeszły na to państwo.')
+            notify(session,annexer,f'Przejęliśmy bazę {name} państwa {who.get(old,"obcego")} wraz z garnizonem — stała na terytorium, które przeszło pod nasze władanie.')
+    try:
+        from game.base_permits import BasePermit,ready
+        if ready(session):
+            guests={item['from'] for item in seized} if only is not None else None
+            for permit in session.scalars(select(BasePermit).where(BasePermit.region_id.in_(region_ids),BasePermit.status.in_(['ACTIVE','FROZEN']),BasePermit.guest_country_id!=annexer).with_for_update()):
+                if guests is not None and permit.guest_country_id not in guests:continue
+                permit.status='REVOKED';permit.changed_at=utc_now()
+    except ImportError:pass
+    session.flush()
+    return seized
+
+
 def annex(session,row,own,now):
     """Moves the region and its cities to the occupier; occupied bases change hands with the occupying armies as their garrison.
     14 Nov 2026: the region's share of GDP (owner's GDP per capita × region population) moves to the annexer and the population
@@ -1022,6 +1080,7 @@ def annex(session,row,own,now):
     session.flush()
     from game.region_history import record   # 23 Nov 2026: historia przynależności (wyzwalanie spod aneksji)
     record(session,row.region_id,row.owner_id,own,'ANNEX',now,occupation_id=row.id)
+    seize_foreign_bases(session,[row.region_id],own,now)   # 28 Nov 2026: obce bazy w regionie przechodzą na anektującego
     transfer_gdp(session,row.owner_id,own,gdp,now)
     recount_country(session,own);recount_country(session,row.owner_id)
     old_army=session.scalar(select(Wojsko).where(Wojsko.panstwo_id==row.owner_id).with_for_update());new_army=session.scalar(select(Wojsko).where(Wojsko.panstwo_id==own).with_for_update())
@@ -1063,7 +1122,7 @@ def visible_armies(session,country_id):
     """Own armies, armies marching against us (after they crossed our border) and every army defending or occupying a city/base we can see."""
     now=game_now()
     query=select(LandArmy).where(or_(
-        and_(LandArmy.panstwo_id==country_id,or_(LandArmy.status.in_(LIVE),LandArmy.resolved_at>=now-timedelta(days=2))),
+        and_(LandArmy.panstwo_id==country_id,LandArmy.status!='EMBARKED',or_(LandArmy.status.in_(LIVE),LandArmy.resolved_at>=now-timedelta(days=2))),   # desant na okręcie widać jako okręt
         and_(LandArmy.target_country_id==country_id,LandArmy.status=='MARCHING',LandArmy.border_at<=now),
         LandArmy.status=='OCCUPYING')).order_by(LandArmy.id)
     return [army_data(army) for army in session.scalars(query)]

@@ -6,6 +6,9 @@ def tech(code,label,cost,parent,branch,icon='research',requires=None):
 tech('method','Metoda badawcza',25,None,'method')
 for code,label,cost,parent,icon in [
 ('arms_industry','Krajowy przemysł zbrojeniowy',25,'method','army'),('short_missiles','Rakiety krótkiego zasięgu',100,'arms_industry','missile_launcher'),('interceptor_ammo','Amunicja przeciwrakietowa',20,'arms_industry','ammo'),('medium_missiles','Rakiety średniego zasięgu',200,'short_missiles','missile_launcher'),('long_missiles','Rakiety dalekiego zasięgu',350,'medium_missiles','missile_launcher'),('drones','Drony',40,'arms_industry','drone'),('fighters','Myśliwce',120,'drones','army'),('armored','Wozy opancerzone',65,'arms_industry','armored_vehicle'),('tanks','Czołgi',100,'armored','tank'),('warship','Okręt',120,'arms_industry','warship'),('submarine','Okręt podwodny',250,'warship','submarine'),('carrier','Lotniskowiec',400,'warship','aircraft_carrier')]:tech(code,label,cost,parent,'military',icon)
+# Desant wojsk (administrator, 28 Nov 2026): bąbel odchodzący od „Okrętu”; 300 pkt, 7 dni Entendy. Umożliwia desant z okrętu
+# wojennego na terytorium państwa, z którym trwa wojna (game.naval_landing).
+tech('naval_landing','Desant wojsk',300,'warship','military','landing')
 tech('mining_industry','Krajowy przemysł wydobywczy',25,'method','mining','mine')
 for code,label,cost in [('coal','Wydobycie węgla',25),('oil','Wydobycie ropy naftowej',100),('surface','Wydobycie odkrywkowe',50),('kerbit','Wydobycie kerbitu',200),('natsyt','Wydobycie natsytu',250),('cemium','Wydobycie cemium',500),('uranium','Wydobycie uranu',500)]:tech('mine_'+code,label,cost,'mining_industry','mining','mine')
 tech('mine_iron','Wydobycie żelaza',75,'mining_industry','mining','mine')
@@ -57,6 +60,7 @@ TECHNOLOGY_DESCRIPTIONS={
     'drones': 'Umożliwia produkcję własnych tanich dronów.',
     'fighters': 'Umożliwia produkcję własnych myśliwców.',
     'warship': 'Umożliwia produkcję własnych okrętów.',
+    'naval_landing': 'Umożliwia desant wojsk z okrętu wojennego na terytorium innego państwa (miasto lub baza), a także ulepszanie okrętów wojennych do poziomu 2 i 3.',
     'carrier': 'Umożliwia produkcję własnych lotniskowców do przenoszenia myśliwców na duże odległości.',
     'submarine': 'Umożliwia produkcję własnych okrętów podwodnych.',
     'interceptor_ammo': 'Umożliwia produkcję własnej amunicji do obrony przeciwrakietowej.',

@@ -25,10 +25,10 @@ RESOURCE_LABELS={'wegiel_kamienny':'węgiel kamienny','ropa_naftowa':'ropa nafto
 
 # Cele służące priorytetom strategicznym (kolejność = preferencja w obrębie priorytetu).
 PRIORITY_GOALS={
-    'offensive_army':['factory:tanks','factory:missiles','factory:armored','factory:drones','factory:fighters','factory:nuclear_missiles','factory:satellites'],
+    'offensive_army':['factory:tanks','factory:missiles','factory:armored','factory:drones','factory:fighters','factory:nuclear_missiles','factory:satellites','tech:naval_landing'],
     # 26 Nov 2026: satelity szpiegowskie (technologia → fabryka satelitów; zamówienia, start i misje — game.paga2.satellites)
     'intelligence':['factory:satellites','tech:radar'],
-    'conquest':['factory:tanks','factory:armored','factory:missiles'],
+    'conquest':['factory:tanks','factory:armored','factory:missiles','tech:naval_landing'],   # 28 Nov 2026: desant z okrętów
     'defensive_army':['factory:interceptor_ammo','tech:radar','factory:missiles'],
     'production':['factory:chips','mine:zelazo','mine:ropa_naftowa','factory:interceptor_ammo'],
     'research':['tech:it_industry','tech:chip_simple','tech:energy_industry','tech:environment_tech','tech:mining_industry'],

@@ -14,7 +14,7 @@ DURATION_DAYS={
     'chip_simple':3,'chip_kerbit':21,'chip_natsyt':28,'chip_cemium_i':45,'chip_cemium_ii':60,
     'power_solar':14,'power_wind':14,'power_nuclear':60,'power_coal':14,
     'armored':14,'tanks':21,'short_missiles':7,'medium_missiles':14,'long_missiles':21,'nuclear_missiles':132,'interceptor_ammo':10,
-    'drones':7,'fighters':60,'warship':124,'carrier':182,'submarine':166,
+    'drones':7,'fighters':60,'warship':124,'carrier':182,'submarine':166,'naval_landing':7,   # desant wojsk (28 Nov 2026)
     'waste_filters':7,'air_filters':12,
     'national_hubs':14,'rail_transport':21,   # kolej (19 Nov 2026)
     'air_transport':28,   # transport lotniczy (20 Nov 2026)

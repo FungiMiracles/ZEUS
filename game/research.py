@@ -80,7 +80,7 @@ def technology_layout():
     place('arms_industry',-135,95)
     military=[('short_missiles',-146),('interceptor_ammo',-126),('drones',-106),('warship',-86)]
     for key,angle in military:place(key,angle,170)
-    for key,angle,radius in [('nuclear_missiles',-146,380),('medium_missiles',-146,240),('long_missiles',-146,310),('fighters',-106,240),('submarine',-94,245),('carrier',-78,245)]:place(key,angle,radius)
+    for key,angle,radius in [('nuclear_missiles',-146,380),('medium_missiles',-146,240),('long_missiles',-146,310),('fighters',-106,240),('submarine',-94,245),('carrier',-78,245),('naval_landing',-86,315)]:place(key,angle,radius)   # 28 Nov 2026: desant za okrętem
     # Armoured vehicles and tanks on one straight line leading out of the arms industry (10 Nov 2026).
     place('armored',160,85,'arms_industry');place('tanks',160,160,'arms_industry')
     # Move the complete arms branch together, preserving its internal spacing.

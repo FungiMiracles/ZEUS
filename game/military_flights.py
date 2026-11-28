@@ -461,6 +461,8 @@ def apply_structural_damage(session,flight,order,hits):
             loss=min(vessel.health,sum(4+randbelow(12) for _ in range(hits)));vessel.health-=loss
             damage={'vesselHealthLost':loss,'remainingHealth':vessel.health,'sunk':vessel.health==0}
             if vessel.health==0:
+                from game.naval_landing import sink_cargo
+                sink_cargo(session,vessel,flight.impact_at)   # 28 Nov 2026: desant na pokładzie przepada
                 army=army_for_country(session, vessel.panstwo_id, lock=True)
                 if vessel.kind=='carriers':sink_carrier(session,vessel,army)
                 else:

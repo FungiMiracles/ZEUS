@@ -65,7 +65,10 @@ def run_flights_tick(app):
         from game.military_navy import settle_vessels
         from models import Panstwo
         with Session(db.engine) as session:
-            countries=list(session.scalars(select(MilitaryVessel.panstwo_id).where(MilitaryVessel.status.in_(['sailing','returning'])).distinct()))
+            countries=set(session.scalars(select(MilitaryVessel.panstwo_id).where(MilitaryVessel.status.in_(['sailing','returning'])).distinct()))
+            # 28 Nov 2026: okręty wojenne na pozycji, którym minął czas na morzu (przymusowy powrót)
+            from game.naval_landing import due_countries
+            countries=sorted(countries|due_countries(session,game_now()))
         for country_id in countries:
             with Session(db.engine) as session,session.begin():
                 session.scalar(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID==country_id).with_for_update())

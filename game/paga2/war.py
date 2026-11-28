@@ -210,7 +210,7 @@ def battle_intel(ctx):
         query=select(LandArmy).where(LandArmy.panstwo_id==ctx.country_id).order_by(LandArmy.id)
         for army in session.scalars(query):
             key=('city',army.target_city_id) if army.target_kind=='city' else ('base',army.target_base_id)
-            if army.status=='MARCHING':marching.add(key);continue
+            if army.status in ('MARCHING','EMBARKED'):marching.add(key);continue   # 28 Nov 2026: desant w drodze
             record=army.battle or {}
             if record.get('result') not in ('ATTACKER_WON','DEFENDER_WON') or (since and army.resolved_at and army.resolved_at<since):continue
             defender=record.get('defender') or {}
@@ -376,6 +376,68 @@ def land_options(ctx,forces,screen,config,enemies,recapture_targets):
                               base=(14.0 if recapture else 0.0)+min(8.0,4*(ours/max(1,required)-1))+(6.0 if plan else 0),risk=.15 if not recapture else .1,
                               notes=[f'Siła własna {ours:,.0f} wobec szacowanej obrony {defense:,.0f} (wymagany margines ×{margin:.2f}, porażki: {defeats}).'.replace(',',' ')],
                               payload={'target_kind':kind,'target_id':id,'source_base_id':base.id,**units,'group':'war:land','plan_id':plan}))
+    return options
+
+
+LANDING_TARGETS=3        # 28 Nov 2026: celów desantu ocenianych na przebieg (najbliższe bazie morskiej)
+
+
+def landing_options(ctx,forces,screen,enemies):
+    """28 Nov 2026: desant z okrętu wojennego (game.naval_landing) na miasto lub znaną bazę wroga, do której nasze wojska nie
+    dojdą lądem z żadnej bazy lądowej (cel za morzem). Okręt najwyższego poziomu z bazy morskiej z żołnierzami; czołgi i wozy
+    z wolnych zasobów; siła desantu musi przewyższyć szacowaną obronę z marginesem jak przy najeździe lądowym. Gdy desant
+    jest za słaby, a wyższy poziom okrętu by wystarczył — ulepszenie okrętu."""
+    from game.land_war import WEIGHTS,UNIT_COST
+    from game import naval_landing
+    if not enemies:return []
+    with Session(db.engine) as session:
+        if not naval_landing.has_technology(session,ctx.country_id):return []
+    ports=[b for b in forces.bases if b.kind=='naval' and b.health>0 and b.map_x is not None and int((b.garrison or {}).get('soldiers') or 0)>0
+           and int((b.garrison or {}).get('warships') or 0)>busy(b.id,'warships')]
+    if not ports:return []
+    t=ctx.traits;intel=battle_intel(ctx);options=[]
+    training=forces.army.get('wyszkolenie_ladowe') or 100
+    land=[b for b in forces.bases if b.kind=='land' and b.health>0 and b.operational and b.map_x is not None]
+    for port in sorted(ports,key=lambda b:-int(b.garrison.get('soldiers') or 0))[:1]:
+        status,fleet=ctx.call(f'/game/obrona-panstwa/desant/{port.id}',method='GET')
+        if status>=400 or not isinstance(fleet,dict) or not fleet.get('vessels'):continue
+        vessel=max(fleet['vessels'],key=lambda v:(v['level'],v['health']))
+        stock={'soldiers':int(fleet.get('soldiers') or 0),**{u:int((fleet.get('equipment') or {}).get(u) or 0) for u in ('tanks','armored')}}
+        candidates=[item for item in fleet.get('targets') or [] if item['countryId'] in enemies and (item['kind'],item['id']) not in intel['marching']]
+        candidates=[item for item in candidates if land_base_for(ctx,land,item['point'],item['countryId']) is None]   # cele osiągalne lądem zostają najazdom
+        for item in sorted(candidates,key=lambda i:km(ctx,[port.map_x,port.map_y],i['point']) or 1e9)[:LANDING_TARGETS]:
+            kind,id,owner=item['kind'],item['id'],item['countryId']
+            level=next((b.get('level') for b in screen.get('bases',[]) if b.get('id')==id),None) if kind=='base' else None
+            defense=battle_estimate(ctx,kind,level,id,screen,owner)
+            defeats=(intel['targets'].get((kind,id)) or {}).get('defeats',0)
+            margin=min(MAX_MARGIN,1.2+.6*(100-t.get('loss_tolerance',50))/100+DEFEAT_MARGIN*defeats)
+            required=defense*margin
+            def load(capacity):
+                units={u:min(capacity[u],stock[u]) for u in ('soldiers','tanks','armored')}
+                return units,sum(units[u]*WEIGHTS[u] for u in units)*training/100
+            units,ours=load(vessel['capacity'])
+            if ours<required:
+                better=next((lvl for lvl in (vessel['level']+1,3) if lvl<=3 and load(fleet['levels'][str(lvl)])[1]>=required),None)
+                if better and vessel.get('upgradeCost'):
+                    cost=float(vessel['upgradeCost'])
+                    options.append(Option(key=f'war:landing_upgrade:{vessel["id"]}',domain='war',action='VESSEL_UPGRADE',label=f'Ulepszenie okrętu #{vessel["id"]} do poziomu {vessel["level"]+1} (desant na {item["name"]})',
+                                          target=owner,stance='hostile',cost=cost,sector='armed_forces',effects={'offensive_army':.8,'conquest':.5},
+                                          traits={'militarism':.5,'expansionism':.4,'fiscal_conservatism':-.3},base=1.0,
+                                          notes=[f'Okręt poziomu {vessel["level"]} zabierze siłę {ours:,.0f}, a obrona celu wymaga {required:,.0f}.'.replace(',',' ')],
+                                          payload={'action':'upgrade_vessel','vessel_id':vessel['id'],'group':'war:landing_upgrade'}))
+                continue
+            scale=min(1.0,max(required*1.15,MIN_LAND_FORCE)/ours) if ours else 1.0
+            units={u:min(units[u],math.ceil(units[u]*scale)) for u in units}
+            if not any(units.values()):continue
+            cost=float(sum(UNIT_COST[u]*units[u] for u in units))
+            distance=km(ctx,[port.map_x,port.map_y],item['point']) or 0
+            options.append(Option(key=f'war:landing:{kind}:{id}',domain='war',action='NAVAL_LANDING',
+                                  label=f'Desant z okrętu #{vessel["id"]} (poziom {vessel["level"]}) na {"miasto" if kind=="city" else "bazę"} {item["name"]} państwa {owner} ({distance:.0f} km)',
+                                  target=owner,stance='hostile',cost=cost,sector='armed_forces',effects={'conquest':1.0,'offensive_army':.8},
+                                  traits={'expansionism':.9,'militarism':.6,'loss_tolerance':.5,'agreeableness':-.4},categories={'imperialist':1.0,'hegemonic':.3},
+                                  base=min(8.0,4*(ours/max(1,required)-1))-1.0,risk=.25,
+                                  notes=[f'Cel nieosiągalny lądem. Siła desantu {ours:,.0f} wobec szacowanej obrony {defense:,.0f} (margines ×{margin:.2f}).'.replace(',',' ')],
+                                  payload={'action':'landing','base_id':port.id,'vessel_id':vessel['id'],'target_kind':kind,'target_id':id,**units,'group':'war:landing'}))
     return options
 
 
@@ -787,6 +849,9 @@ def propose(ctx):
     if enemies:options+=strike_options(ctx,forces,screen,config,enemies)
     if enemies:options+=nuclear_strike_options(ctx,forces,screen,config,enemies)
     options+=land_options(ctx,forces,screen,config,enemies,recapture)
+    if enemies:
+        try:options+=landing_options(ctx,forces,screen,enemies)
+        except Exception as error:ctx.errors.append(f'desant: {type(error).__name__}: {error}'[:300])
     return plan_operation_bonus(ctx,options)
 
 
@@ -812,6 +877,14 @@ def execute(ctx,option):
         from game.paga2.defense import DEFENSE
         status,data=ctx.call(DEFENSE,json=p)
         if status<400:ctx._forces=None;ctx._vessels=None
+        return result(status,data)
+    if option.action in ('NAVAL_LANDING','VESSEL_UPGRADE'):
+        # 28 Nov 2026: desant z okrętu wojennego i ulepszenie okrętu — jak gracz, przez panel obrony
+        from game.paga2.defense import DEFENSE
+        status,data=ctx.call(DEFENSE,json={**p,**({'request_id':rid(ctx,option)} if option.action=='NAVAL_LANDING' else {})})
+        if status<400:
+            ctx._forces=None;ctx._battles=None
+            if option.action=='NAVAL_LANDING':war_plans.register_operation(ctx,option.target,option.label)
         return result(status,data)
     if option.action in ('PREPARE_REINFORCE','PREPARE_UPGRADE'):
         from game.paga2.defense import DEFENSE

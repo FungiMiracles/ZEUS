@@ -135,6 +135,8 @@ def render_military(mode):
                      'chipIcon':url_for('static',filename='icons/CHIP NATSYTOWY.svg'),'ironIcon':url_for('static',filename='icons/ŻELAZO.svg')},
             # 26 Nov 2026: satelity szpiegowskie — wyniesienie z bazy lotniczej (ikona LAUNCH), warstwa satelitów na mapie
             'satellite':satellite_config(country.PANSTWO_ID),
+            # 28 Nov 2026: desant z okrętu wojennego (game.naval_landing)
+            'landing':landing_config(country.PANSTWO_ID),
             # 25 Nov 2026: ikony opcji w kole dookoła obiektu na mapie (game_radial_menu.js)
             'menuIcons':{code:url_for('static',filename='icons/'+name+'.svg') for code,name in
                          [('defense','OBRONA PRZECIWRAKIETOWA'),('defensePlus','OBRONA PRZECIWRAKIETOWA PLUS'),('rename','ZMIEŃ NAZWĘ'),('move','PRZENIEŚ'),
@@ -146,6 +148,30 @@ def render_military(mode):
 
     db.session.commit()
     return response
+
+
+def landing_config(country_id):
+    from game import naval_landing
+    icon=lambda name:url_for('static',filename='icons/'+name)
+    return {'available':naval_landing.has_technology(db.session,country_id),'icon':icon('DESANT.svg'),
+            'fleetUrl':url_for('game_military.landing_fleet',base_id=0),'unitCosts':{unit:str(cost) for unit,cost in __import__('game.land_war',fromlist=['UNIT_COST']).UNIT_COST.items()},
+            'icons':{'soldiers':icon('CZŁOWIEK.svg'),'tanks':icon('CZOŁG.svg'),'armored':icon('WÓZ OPANCERZONY.svg'),'warship':icon('OKRĘT WOJENNY.svg'),'speed':icon('gps.svg'),'time':icon('CZAS.svg')}}
+
+
+@military_bp.get('/obrona-panstwa/desant/<int:base_id>')
+def landing_fleet(base_id):
+    """28 Nov 2026: okno „Przeprowadź desant” — okręty wojenne bazy, ładowność, wolne zasoby, cele."""
+    user,country=player()
+    if user is None:return jsonify(error='Zaloguj się ponownie.'),401
+    from sqlalchemy.orm import Session as OrmSession
+    from game import naval_landing
+    own=country.PANSTWO_ID;db.session.rollback()
+    try:
+        with OrmSession(db.engine) as work,work.begin():
+            work.scalar(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID==own).with_for_update())
+            data=naval_landing.fleet_view(work,own,base_id)
+    except FinanceError as exc:return jsonify(error=str(exc)),400
+    return jsonify(data)
 
 
 def satellite_config(country_id):
@@ -290,6 +316,7 @@ def visible_vessels(country_id,submarines=False):
         item=vessel_data(vessel,now)
         if vessel.panstwo_id!=country_id:
             item['baseId']=None;item['regionId']=None;item['airBaseId']=None;item['busyFighters']=0
+            item['cargo']=None;item['landing']=None;item['seaUntil']=None   # 28 Nov 2026: ładunek i cel desantu są tajne
             position=item['position']
             if vessel.status=='sailing' and item.get('route') and vessel.arrives_at>now:
                 seconds=max(1,(vessel.arrives_at-vessel.starts_at).total_seconds())

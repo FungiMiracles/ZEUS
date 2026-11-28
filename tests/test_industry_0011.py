@@ -48,7 +48,7 @@ class IndustryTests(CommerceFixture):
     def refresh(self):db.session.expire_all()
 
     def test_catalog_exact_counts_and_iron_dependency(self):
-        self.assertEqual(len(TECHNOLOGIES),42,'33 + Technologie ochrony środowiska, Filtr zanieczyszczeń, Filtr odpadów fabrycznych (10 Nov 2026) + Rozpoznanie radarowe (11 Nov 2026) + Rakieta z głowicą nuklearną (13 Nov 2026) + Transport i komunikacja, Transport kolejowy (19 Nov 2026) + Transport lotniczy (20 Nov 2026) + Satelita szpiegowski (26 Nov 2026)')
+        self.assertEqual(len(TECHNOLOGIES),43,'33 + Technologie ochrony środowiska, Filtr zanieczyszczeń, Filtr odpadów fabrycznych (10 Nov 2026) + Rozpoznanie radarowe (11 Nov 2026) + Rakieta z głowicą nuklearną (13 Nov 2026) + Transport i komunikacja, Transport kolejowy (19 Nov 2026) + Transport lotniczy (20 Nov 2026) + Satelita szpiegowski (26 Nov 2026) + Desant wojsk (28 Nov 2026)')
         self.assertNotIn('ammunition',TECHNOLOGIES)
         for factory in FACTORIES.values():
             for level in factory['levels']:self.assertNotIn('ammunition',level['technologies'])
@@ -296,7 +296,7 @@ class IndustryTests(CommerceFixture):
         from game.research import technology_layout
         response=self.client.get('/game/badania/stan');self.assertEqual(response.status_code,200)
         layout=technology_layout()
-        self.assertEqual(len(layout['positions']),42);self.assertEqual(len(layout['edges']),41)   # 26 Nov 2026: + satelita szpiegowski;   # 19 Nov 2026: + 2 technologie kolei; 20 Nov 2026: + transport lotniczy (nieaktywny)
+        self.assertEqual(len(layout['positions']),43);self.assertEqual(len(layout['edges']),42)   # 28 Nov 2026: + desant wojsk; 26 Nov 2026: + satelita szpiegowski;   # 19 Nov 2026: + 2 technologie kolei; 20 Nov 2026: + transport lotniczy (nieaktywny)
         before=db.session.get(ResearchAccount,1).points
         # 10 Nov 2026: the planned 'Filtry powietrza' node became the regular technology 'Filtr zanieczyszczeń'.
         self.assertNotIn('air_filters',PLANNED_TECHNOLOGIES)
