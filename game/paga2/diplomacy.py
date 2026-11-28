@@ -2,6 +2,8 @@
 propozycje pokoju i zawieszenia broni oraz odpowiedzi na propozycje innych państw.
 
 Wypowiedzenie wojny należy do modułu wojny i planów wojennych (game.paga2.war_plans).
+28 Nov 2026: karencja 30 dni Entendy na propozycje poprawy stosunków wobec wszystkich państw po rozpatrzeniu (akceptacji
+albo odrzuceniu) poprzedniej propozycji poprawy; pogorszenie stosunków bez zmian.
 21 Nov 2026: karencja 90 dni Entendy na dobrowolne zmiany stosunków z tym samym państwem (wyjątki: wrogie działania,
 zawarcie lub zerwanie sojuszu), konsekwencja polityki zależna od przewidywalności, warunki A/B/C dołączenia do wojny
 sojusznika (gotowość ≥ 80%, co najmniej przyjazne stosunki z proszącym, wrogość wobec przeciwnika) i ocena pokoju
@@ -67,6 +69,16 @@ def addressable(ctx):
     return ctx._addressable
 
 
+def improvement_locked(ctx):
+    """Koniec karencji na propozycje poprawy stosunków (30 dni Entendy od rozpatrzenia ostatniej propozycji poprawy) albo None."""
+    from flask import has_app_context
+    if not getattr(ctx,'now',None) or not has_app_context():return None   # testy jednostkowe algorytmu bez aplikacji
+    if getattr(ctx,'_improve_lock','unset')!='unset':return ctx._improve_lock
+    from game.diplomacy_service import improvement_lock_until
+    with Session(db.engine) as session:ctx._improve_lock=improvement_lock_until(session,ctx.country_id,ctx.now)
+    return ctx._improve_lock
+
+
 def occupations_now(ctx):
     """Jawne okupacje na świecie: [(okupant, właściciel)] — do reakcji na zajmowanie ziem sojuszników."""
     if getattr(ctx,'_occupations',None) is None:
@@ -92,6 +104,7 @@ def relation_options(ctx,ids):
     planned={p.enemy_id for p in war_plans.active_plans(ctx) if p.stage in war_plans.PREPARING}
     proposals_possible=addressable(ctx)
     hegemonic='hegemonic' in ctx.categories
+    improve_locked=improvement_locked(ctx)   # 28 Nov 2026: karencja 30 dni na propozycje poprawy stosunków (wobec wszystkich państw)
     for other in candidates(ctx):
         row=s.get('relations',{}).get(other) or {'relation':'neutralne','state':'pokoj'}
         current=row['relation'] if row['relation'] in ORDER else 'neutralne'
@@ -112,7 +125,7 @@ def relation_options(ctx,ids):
         if war:continue
         locked=war_plans.relation_lock(ctx,other)
         lock_payload={'locked':f'Karencja zmian stosunków z państwem {other} do {locked:%d.%m.%Y} (Entenda) — ostatnia dobrowolna zmiana niedawno.'} if locked else {}
-        if rank<len(ORDER)-1 and other in proposals_possible and 'RELATION' not in pending and not recently(ctx,'RELATION_IMPROVE',other):
+        if rank<len(ORDER)-1 and not improve_locked and other in proposals_possible and 'RELATION' not in pending and not recently(ctx,'RELATION_IMPROVE',other):
             better=ORDER[rank+1]
             if better in ids:
                 pact=better in PACTS
@@ -123,7 +136,7 @@ def relation_options(ctx,ids):
                                       base=-2.0-3*min(3,attacked)-sabotage-occupation_stance(ctx,other)-war_plans.consistency_penalty(ctx,other,1)-(8.0 if other in planned else 0),
                                       payload={'kind':'RELATION','target_id':other,'relation_id':ids[better],'group':f'diplomacy:{other}',**lock_payload}))
         # Bezpośrednia propozycja sojuszu przy wysokim zaufaniu (budowa sojuszy — państwo hegemonistyczne i priorytet „sojusze”).
-        if other in proposals_possible and 'RELATION' not in pending and 'sojusznicze' in ids and current in ('dobre','przyjazne','partnerskie','partnerskiestrategiczne') and p.get('trust',50)>=65 and not recently(ctx,'ALLIANCE',other):
+        if not improve_locked and other in proposals_possible and 'RELATION' not in pending and 'sojusznicze' in ids and current in ('dobre','przyjazne','partnerskie','partnerskiestrategiczne') and p.get('trust',50)>=65 and not recently(ctx,'ALLIANCE',other):
             options.append(Option(key=f'diplomacy:alliance:{other}',domain='diplomacy',action='ALLIANCE',label=f'Propozycja sojuszu z państwem {other}',target=other,stance='friendly',
                                   effects={'alliances':1.0,'defensive_army':.4},traits={'alliance_loyalty':.8,'agreeableness':.4,'isolationism':-.9},
                                   categories={'hegemonic':1.0,'isolationist':-.8},base=-1.0+(3.0 if hegemonic else 0)-1.5*sabotage-war_plans.consistency_penalty(ctx,other,1),

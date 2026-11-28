@@ -115,6 +115,48 @@ def at_war(session,a,b,states=None,neutral=None):
 # 16 Nov 2026: okres karencji po zawarciu pokoju — przez 30 dni Entendy żadna ze stron nie może wypowiedzieć
 # drugiej wojny (dotyczy graczy i PAGA2, także dołączenia do wojny przeciw temu państwu).
 PEACE_GRACE_DAYS=30
+# 28 Nov 2026: karencja państw bez gracza (PAGA2 i inne AI) na propozycje poprawy stosunków — 30 dni Entendy od rozpatrzenia
+# (akceptacji albo odrzucenia) poprzedniej propozycji poprawy wysłanej przez to państwo, wobec wszystkich państw.
+# Jednostronne pogorszenie stosunków nie podlega tej karencji.
+IMPROVE_COOLDOWN_DAYS=30
+
+
+def decided_game_at(action,now):
+    """Czas Entendy rozpatrzenia propozycji. Od 28 Nov 2026 zapisywany w params; dla starszych propozycji przybliżenie
+    z czasu rzeczywistego przy bieżącym tempie zegara."""
+    from datetime import datetime
+    stamp=(action.params or {}).get('decided_game_at')
+    if stamp:
+        try:return datetime.fromisoformat(stamp)
+        except ValueError:pass
+    if action.decided_at is None:return None
+    try:
+        from engine.clock import get_time_multiplier
+        multiplier=float(get_time_multiplier() or 1)
+    except Exception:multiplier=1.0
+    real=utc_now();decided=action.decided_at
+    if (real.tzinfo is None)!=(decided.tzinfo is None):real,decided=real.replace(tzinfo=None),decided.replace(tzinfo=None)   # MySQL zwraca czas bez strefy
+    return now-(real-decided)*multiplier
+
+
+def improvement_lock_until(session,source,now):
+    """Koniec karencji na propozycje poprawy stosunków państwa `source` albo None."""
+    relations=dict(session.execute(select(DictStosunkiRelacja.relacja_id,DictStosunkiRelacja.relacja_nazwa)).all())
+    rows=session.scalars(select(DiplomaticAction).where(DiplomaticAction.source_country_id==source,DiplomaticAction.kind=='RELATION',
+        DiplomaticAction.status.in_(('ACCEPTED','REJECTED')),DiplomaticAction.decided_at.is_not(None)).order_by(DiplomaticAction.decided_at.desc()).limit(20))
+    for action in rows:
+        try:better=relation_rank(relations.get(action.proposed_relation_id))>relation_rank(relations.get(action.expected_relation_id))
+        except DiplomacyError:continue
+        if not better:continue
+        at=decided_game_at(action,now)
+        if at is None:continue
+        until=at+timedelta(days=IMPROVE_COOLDOWN_DAYS)
+        return until if until>now else None   # najnowsza rozpatrzona propozycja poprawy wyznacza karencję
+    return None
+
+
+def improvement_lock_message(until):
+    return f'Karencja na propozycje poprawy stosunków trwa do {until:%d.%m.%Y} (Entenda): 30 dni Entendy od rozpatrzenia poprzedniej propozycji poprawy.'
 
 
 def peace_grace_map(session,country_id,now):
@@ -252,6 +294,8 @@ def create_action(session,source,target,kind,proposed,now,*,sender_user_id=None,
     if kind not in ('JOIN_WAR','BASE_PERMIT','MINING_PERMIT','CEASEFIRE'):params=None
     breaking=kind=='RELATION' and is_worsening(relations.get(relation),relations.get(proposed))
     immediate=kind=='WAR' or breaking
+    if kind=='RELATION' and not breaking and session.scalar(select(GamePlayerCountry.id).where(GamePlayerCountry.panstwo_id==source)) is None:
+        if (until:=improvement_lock_until(session,source,now)):raise DiplomacyError(improvement_lock_message(until))
     if session.scalar(select(Panstwo.status).where(Panstwo.PANSTWO_ID==target))!='aktywne':raise DiplomacyError('Państwo docelowe nie jest aktywne.',400)
     if not immediate and recipient is None and not npc_eligible(session,target):raise DiplomacyError('Państwo nie ma aktywnego gracza ani aktywnej autonomii.',400)
     pair=or_((DiplomaticAction.source_country_id==a)&(DiplomaticAction.target_country_id==b),(DiplomaticAction.source_country_id==b)&(DiplomaticAction.target_country_id==a))
@@ -320,6 +364,7 @@ def decide_action(session,action_id,country_id,accept,now,*,user_id=None,dry_run
         from game.autonomy_memory import link_source
         link_source(session,'audit',action.autonomy_audit_id,action.source_country_id,action.target_country_id,{'previous_relation':relation,'previous_state':state})
     action.status='ACCEPTED' if accept else 'REJECTED';action.decided_at=utc_now()
+    if action.kind=='RELATION':action.params={**(action.params or {}),'decided_game_at':now.isoformat()}   # 28 Nov 2026: karencja poprawy stosunków
     if not accept:
         from game.diplomacy_news import record_rejection
         record_rejection(session,action,now)
