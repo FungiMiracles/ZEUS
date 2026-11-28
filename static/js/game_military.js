@@ -247,7 +247,7 @@
     function revealManagement(){
         if(!mobileLayout())return;
         const target=document.querySelector('.military-sidebar');
-        if(target)setTimeout(()=>target.scrollIntoView({behavior:smoothScroll(),block:'start'}),120);
+        if(target&&!target.hidden)setTimeout(()=>target.scrollIntoView({behavior:smoothScroll(),block:'start'}),120);   // panel wojenny: bez panelu bocznego (28 Nov 2026)
     }
     const backToMap=document.getElementById('military-back-to-map');
     if(backToMap)backToMap.addEventListener('click',()=>document.querySelector('.war-map-panel')?.scrollIntoView({behavior:smoothScroll(),block:'start'}));

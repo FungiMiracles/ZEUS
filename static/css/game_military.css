@@ -164,3 +164,11 @@ html body.game-app .landing-vessel .landing-name-input{flex:1 1 160px;min-width:
 .landing-note{margin-top:8px;font-size:13px;color:#3d4b5c}
 #military-dialog-fields h3{margin:12px 0 6px;font-size:14px}
 html body.game-app #military-dialog .landing-vessel .landing-rename:hover:not(:disabled){background:#eef3fa;border-color:#1E3A5F;color:#1E3A5F}
+
+/* 28 Nov 2026: panel wojenny bez sekcji „Wydaj rozkazy” — mapa na całą szerokość, komunikaty i okupacje pod mapą */
+html body.game-app.game-navy.game-civic.military-war .military-layout.war-full-map,html body.game-app.military-war .military-layout.war-full-map{grid-template-columns:minmax(0,1fr)}
+html body.game-app.military-war .war-order-state[hidden]{display:none}
+html body.game-app.military-war .war-map-messages{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 14px}
+html body.game-app.military-war .war-map-messages p{margin:8px 0}
+html body.game-app.military-war .war-map-messages p:empty{display:none}
+html body.game-app.military-war .war-map-panel>.land-war-occupations:not([hidden]){margin:0;padding:12px 14px 14px;border-top:1px solid #d3dce9}
