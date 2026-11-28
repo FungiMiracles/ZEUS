@@ -79,7 +79,10 @@ def change_vessel(session,country_id,action,data,now):
     from game.military_service import natural,capacities
     settle_vessels(session,now,country_id)
     if action=='rename_vessel':
-        vessel=attack_vessel(session,country_id,data.get('vessel_id'),now,allow_returning=True)
+        # 28 Nov 2026: także okręt stojący w bazie (okno desantu) — każdy własny, niezatopiony okręt
+        from game.military_service import natural
+        vessel=session.scalar(select(MilitaryVessel).where(MilitaryVessel.id==natural(data.get('vessel_id'),'Okręt',1),MilitaryVessel.panstwo_id==country_id,MilitaryVessel.status!='sunk',MilitaryVessel.health>0).with_for_update())
+        if vessel is None:raise FinanceError('Wybierz własny okręt.')
         name=data.get('name')
         if not isinstance(name,str) or not 1<=len(name.strip())<=120 or any(ord(c)<32 for c in name):raise FinanceError('Nazwa okrętu musi mieć od 1 do 120 znaków.')
         vessel.name=name.strip()

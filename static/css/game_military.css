@@ -146,11 +146,18 @@
 .landing-vessel:focus-within{outline:2px solid #1E3A5F;outline-offset:2px}
 .landing-vessel-head{display:flex;align-items:center;gap:10px}
 .landing-vessel-head strong{font-size:15px}
-.landing-level{margin-left:auto;padding:2px 8px;border-radius:999px;background:#1E3A5F;color:#fff;font-size:12px;font-weight:700}
+.landing-level{margin-left:auto;flex-shrink:0;white-space:nowrap;padding:2px 8px;border-radius:999px;background:#1E3A5F;color:#fff;font-size:12px;font-weight:700}
 .landing-stats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
 .landing-stat{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
-.landing-vessel .landing-upgrade{justify-self:start;min-height:32px;padding:5px 12px;border:1px solid #1E3A5F;border-radius:6px;background:#fff;color:#1E3A5F;font-size:13px;font-weight:700;cursor:pointer}
-.landing-vessel .landing-upgrade:disabled{opacity:.55;cursor:not-allowed}
+/* przyciski karty okrętu w nowym stylu gry: główny — granatowy, pomocniczy — biały z granatową ramką (jak „Zatwierdź” / „Anuluj”) */
+html body.game-app .landing-vessel :is(.landing-upgrade,.landing-name-save){display:inline-flex;align-items:center;justify-self:start;min-height:36px;padding:6px 14px;background:#1E3A5F;color:#fff;border:1px solid #1E3A5F;border-radius:7px;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;box-shadow:none;cursor:pointer}
+html body.game-app .landing-vessel :is(.landing-upgrade,.landing-name-save):hover:not(:disabled){background:#2b4f7c;border-color:#2b4f7c}
+html body.game-app .landing-vessel .landing-rename{min-height:30px;padding:4px 10px;background:#fff;color:#1E3A5F;border:1px solid #1E3A5F;border-radius:7px;font-size:12px;font-weight:700;letter-spacing:0;text-transform:none;box-shadow:none;cursor:pointer}
+html body.game-app .landing-vessel .landing-rename:hover{background:#eef3fa}
+html body.game-app .landing-vessel :is(.landing-upgrade,.landing-name-save,.landing-rename):disabled{opacity:.55;cursor:not-allowed}
+html body.game-app .landing-vessel :is(.landing-upgrade,.landing-name-save,.landing-rename):focus-visible{outline:2px solid #E8B65C;outline-offset:2px}
+.landing-name-editor{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 auto}
+html body.game-app .landing-vessel .landing-name-input{flex:1 1 160px;min-width:0;min-height:32px;padding:4px 8px;border:1px solid #9fb2c8;border-radius:6px;background:#fff;color:#1d2a3c;font-size:14px}
 .landing-vessel .military-health span{font-size:12px}
 .landing-note{margin-top:8px;font-size:13px;color:#3d4b5c}
 #military-dialog-fields h3{margin:12px 0 6px;font-size:14px}

@@ -718,7 +718,25 @@
                 const card=make('label',null,'landing-vessel');const radio=make('input');radio.type='radio';radio.name='vessel_id';radio.value=vessel.id;radio.required=true;
                 if(vessel.id===(chosenId??data.vessels[0].id))radio.checked=true;
                 const head=make('div',null,'landing-vessel-head');const img=image(icons.warship,'');img.width=34;img.height=34;
-                head.append(img,make('strong',vessel.name),make('span',`Poziom ${vessel.level}`,'landing-level'));
+                const title=make('strong',vessel.name,'landing-vessel-name');
+                // 28 Nov 2026: zmiana nazwy okrętu na karcie (pole w miejscu nazwy; Enter zapisuje, Escape anuluje)
+                const rename=make('button','Zmień nazwę','landing-rename');rename.type='button';rename.setAttribute('aria-label',`Zmień nazwę okrętu ${vessel.name}`);
+                rename.onclick=event=>{event.preventDefault();
+                    const field=make('input');field.type='text';field.maxLength=120;field.value=vessel.name;field.className='landing-name-input';field.setAttribute('aria-label','Nowa nazwa okrętu');
+                    const save=make('button','Zapisz','landing-name-save');save.type='button';const cancel=make('button','Anuluj','landing-rename');cancel.type='button';
+                    const editor=make('span',null,'landing-name-editor');editor.append(field,save,cancel);title.replaceWith(editor);rename.hidden=true;field.focus();field.select();
+                    const close=()=>{editor.replaceWith(title);rename.hidden=false;rename.focus();};
+                    const store=async()=>{const name=field.value.trim();if(!name||name===vessel.name){close();return;}save.disabled=true;
+                        try{const response=await fetch(config.changeUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':config.csrf},body:JSON.stringify({action:'rename_vessel',vessel_id:vessel.id,name})});
+                            const result=await response.json();if(!response.ok)throw new Error(result.error||'Nie udało się zmienić nazwy okrętu.');
+                            vessel.name=name;title.textContent=name;rename.setAttribute('aria-label',`Zmień nazwę okrętu ${name}`);document.getElementById('military-dialog-error').textContent='';close();
+                            const known=(config.vessels||[]).find(v=>v.id===vessel.id);if(known)known.name=name;}
+                        catch(error){document.getElementById('military-dialog-error').textContent=error.message;save.disabled=false;}};
+                    save.onclick=event=>{event.preventDefault();store();};cancel.onclick=event=>{event.preventDefault();close();};
+                    field.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();store();}else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}};
+                    field.onclick=event=>event.preventDefault();
+                };
+                head.append(img,title,rename,make('span',`Poziom ${vessel.level}`,'landing-level'));
                 const stats=make('div',null,'landing-stats');
                 for(const unit of ['soldiers','tanks','armored'])stats.append(stat(icons[unit],`${vessel.cargo[unit]} / ${vessel.capacity[unit]}`,`${unitLabels[unit]} na okręcie / najwięcej`));
                 stats.append(stat(icons.speed,`${vessel.speed} km/h`,'Prędkość okrętu'),stat(icons.time,`${vessel.seaMonths} mies.`,'Najdłuższy czas na morzu (miesiące Entendy)'));

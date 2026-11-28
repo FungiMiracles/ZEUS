@@ -82,6 +82,17 @@ class TechnologyAndLevelTests(LandingFixture):
         self.assertIn('Desant wojsk', str(error.exception))
 
 
+class RenameTests(LandingFixture):
+    def test_docked_vessel_can_be_renamed(self):
+        vessel = self.fleet()[0]
+        self.change('rename_vessel', vessel_id=vessel.id, name='  ORP Desant  ')
+        self.assertEqual(db.session.get(MilitaryVessel, vessel.id).name, 'ORP Desant')
+        for name in ['', 'a' * 121, 'x\ny']:
+            with self.assertRaises(FinanceError): self.change('rename_vessel', vessel_id=vessel.id, name=name)
+        db.session.get(MilitaryVessel, vessel.id).panstwo_id = 2; db.session.commit()
+        with self.assertRaises(FinanceError): self.change('rename_vessel', vessel_id=vessel.id, name='Cudzy')
+
+
 class LandingTests(LandingFixture):
     def test_launch_takes_soldiers_from_port_and_equipment_from_stock(self):
         vessel = self.fleet()[0]
