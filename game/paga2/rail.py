@@ -7,7 +7,8 @@ Ten adapter, po opracowaniu technologii:
 - buduje linie krajowe: łączy najludniejsze miasta spoza głównej sieci z najbliższym miastem tej sieci (bez sieci —
   z najbliższym własnym miastem), gdy zwrot kosztu z dochodów z kolei (PKB per capita × 0,01 × przyrost ludności
   największej spójnej sieci × średnia infrastruktura kolejowa / 100, na cykl) jest dostatecznie szybki; trasa
-  przechodząca obok innego miasta jest dzielona (A→B, potem B→C). 20 Nov 2026: bonus liczy tylko spójną sieć
+  przechodząca obok innego miasta jest dzielona (A→B, potem B→C; 28 Nov 2026: miasto do 50 km od toru, w środku trasy,
+  objazd najwyżej 15%). 20 Nov 2026: bonus liczy tylko spójną sieć
   (game.rail.main_network), więc oderwany odcinek nie daje dochodu i nie jest budowany.
 O współfinansowaniu decyduje wyłącznie PAGA2 (model AI nie ma operacji kolejowych).
 22 Nov 2026: PAGA2 sama występuje z wnioskami o linie do sąsiadów (international_options; +10% dochodów z kolei za
@@ -95,7 +96,9 @@ def candidates(ctx, screen):
     return sorted(result_list, key=lambda item: -item[0])[:CANDIDATES]
 
 
-INTERMEDIATE_KM = 20      # miasto leżące tak blisko trasy jest „po drodze”
+INTERMEDIATE_KM = 50      # miasto leżące tak blisko trasy jest „po drodze” (28 Nov 2026: 50 km, wcześniej 20 km)
+INTERIOR = (0.1, 0.9)     # 28 Nov 2026: „po drodze” tylko w środkowej części trasy (miasto obok końca linii nie jest pośrednie)
+DETOUR_LIMIT = 1.15       # 28 Nov 2026: A→B→C najwyżej o 15% dłuższe od A→C (w linii prostej)
 
 
 def trade_factor(ctx):
@@ -133,9 +136,26 @@ def _along(point, path):
     return best[1]
 
 
+def _straight(a, b):
+    return hypot(b['point'][0] - a['point'][0], b['point'][1] - a['point'][1])
+
+
+def on_the_way(start, end, city, path, km):
+    """Miasto B jest „po drodze” trasy A→C: najwyżej 50 km od toru, rzut na tor w środkowej części trasy (10–90% długości)
+    i objazd A→B→C najwyżej o 15% dłuższy od A→C. Bez dwóch ostatnich warunków próg 50 km kierowałby linie do miast
+    leżących obok końców trasy (analiza UAT 28 Nov 2026: objazdy do ×3,5), a przy miastach w środku trasy objazd wynosi 1–4%."""
+    if _distance_to_path(city['point'], path) * km > INTERMEDIATE_KM:
+        return False
+    length = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(path, path[1:]))
+    if not length or not INTERIOR[0] <= _along(city['point'], path) / length <= INTERIOR[1]:
+        return False
+    direct = _straight(start, end)
+    return bool(direct) and _straight(start, city) + _straight(city, end) <= DETOUR_LIMIT * direct
+
+
 def staged_quote(ctx, screen, city, target, depth=3):
-    """19 Nov 2026: bez linii „bez sensu” — gdy trasa A→C przechodzi obok miasta B (≤ 20 km), budujemy najpierw A→B
-    (potem B→C w kolejnym przebiegu). Zwraca (wycena, miasto docelowe) albo (None, None)."""
+    """19 Nov 2026: bez linii „bez sensu” — gdy trasa A→C przechodzi obok miasta B (on_the_way: ≤ 50 km od toru, w środku
+    trasy, objazd ≤ 15%), budujemy najpierw A→B (potem B→C w kolejnym przebiegu). Zwraca (wycena, miasto docelowe) albo (None, None)."""
     km = float(screen.get('kmPerUnit') or 1)
     own = [c for c in screen.get('cities') or [] if c.get('own')]
     linked = {frozenset((l['cityA'], l['cityB'])) for l in screen.get('lines') or [] if l.get('status') in ('ACTIVE', 'PENDING')}
@@ -145,7 +165,7 @@ def staged_quote(ctx, screen, city, target, depth=3):
             return None, None
         path = quote['path']
         between = [c for c in own if c['id'] not in (city['id'], target['id']) and frozenset((city['id'], c['id'])) not in linked
-                   and _distance_to_path(c['point'], path) * km <= INTERMEDIATE_KM]
+                   and on_the_way(city, target, c, path, km)]
         if not between:
             return quote, target
         target = min(between, key=lambda c: _along(c['point'], path))

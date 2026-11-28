@@ -205,6 +205,17 @@ class Paga2RailTests(unittest.TestCase):
         self.assertEqual(target['id'], 2)                    # A→C przechodzi obok B (5 km) → najpierw A→B
         self.assertEqual(calls, [(1, 3), (1, 2)])
 
+    def test_city_within_50_km_in_the_middle_is_on_the_way_but_not_near_the_ends(self):
+        """28 Nov 2026: próg 50 km; miasto obok końca trasy albo wymagające dużego objazdu nie jest „po drodze”."""
+        from game.paga2.rail import on_the_way
+        a = {'point': [0, 0]}; c = {'point': [300, 0]}; path = [[0, 0], [300, 0]]
+        self.assertTrue(on_the_way(a, c, {'point': [150, 45]}, path, 1))      # środek, 45 km od toru, objazd ~4%
+        self.assertFalse(on_the_way(a, c, {'point': [150, 60]}, path, 1))     # dalej niż 50 km
+        self.assertFalse(on_the_way(a, c, {'point': [15, 40]}, path, 1))      # obok początku trasy (5%)
+        self.assertFalse(on_the_way(a, c, {'point': [295, 30]}, path, 1))     # obok końca trasy
+        short = {'point': [60, 0]}
+        self.assertFalse(on_the_way(a, short, {'point': [30, 45]}, [[0, 0], [60, 0]], 1))   # objazd ×1,8 na krótkiej linii
+
     def test_build_candidates_prefer_populous_unconnected_cities(self):
         from game.paga2.rail import candidates
         screen = {'kmPerUnit': 1, 'lines': [], 'cities': [
