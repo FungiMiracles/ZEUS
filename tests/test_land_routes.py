@@ -141,5 +141,19 @@ class RouteMarchTests(LandWarFixture):
         self.assertAlmostEqual(preview['distanceKm'], 180)
 
 
+    def test_reachable_bases_prefer_shortest_land_route(self):
+        # 28 Nov 2026: domyślna baza armii lądowej — z drogą lądową do celu (bliższa baza za morzem jest pomijana)
+        from extensions import db
+        from game.military_models import MilitaryBase
+        island = MilitaryBase(panstwo_id=1, region_id=1, kind='land', level=1, garrison={'soldiers': 10}, map_x=90, map_y=0)
+        db.session.add(island); db.session.commit()
+        def route(session, own, holder, owner, source, target):
+            return None if tuple(source) == (90, 0) else self.DETOUR
+        with patch('game.land_war.march_route', side_effect=route):
+            result = land_war.reachable_bases(1, {'target_kind': 'base', 'target_id': self.enemy.id})['bases']
+        self.assertEqual([(row['baseId'], row['reachable']) for row in result], [(self.home.id, True), (island.id, False)])
+        self.assertAlmostEqual(result[0]['distanceKm'], 180)
+
+
 if __name__ == '__main__':
     unittest.main()

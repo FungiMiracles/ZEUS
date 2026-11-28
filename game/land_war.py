@@ -425,6 +425,34 @@ def route_preview(user_id,data):
         return {'route':path,'distanceKm':route_km(session,path)}
 
 
+REACH_CANDIDATES=8   # bazy lądowe (najbliższe w linii prostej) sprawdzane pod kątem drogi lądowej do celu
+
+
+def reachable_bases(user_id,data):
+    """28 Nov 2026: podpowiedź bazy w oknie armii lądowej — własne sprawne bazy lądowe z drogą lądową do celu, od najkrótszej
+    drogi. Sprawdzane jest REACH_CANDIDATES baz najbliższych celowi w linii prostej; bazy dalsze zwracane bez oceny."""
+    from math import hypot
+    kind=data.get('target_kind')
+    if kind not in ('base','city'):raise FinanceError('Wybierz bazę albo miasto przeciwnika.')
+    with Session(db.engine) as session:
+        own=_player_country(session,user_id).PANSTWO_ID
+        target,holder,owner,_,_,point=target_state(session,kind,natural(data.get('target_id'),'Cel',1))
+        if data.get('reinforce'):
+            occupation=active_occupation(session,kind,target.id if kind=='base' else target.miasto_id)
+            if occupation is not None and occupation.occupier_id==own:holder=occupation.owner_id
+        bases=[b for b in session.scalars(select(MilitaryBase).where(MilitaryBase.panstwo_id==own,MilitaryBase.kind=='land',MilitaryBase.health>0,
+                                                                    MilitaryBase.operational.is_(True),MilitaryBase.map_x.is_not(None)))
+               if active_occupation(session,'base',b.id) is None]
+        bases.sort(key=lambda b:hypot(b.map_x-point[0],b.map_y-point[1]))
+        result=[]
+        for index,base in enumerate(bases):
+            if index>=REACH_CANDIDATES:result.append({'baseId':base.id,'reachable':None});continue
+            path=march_route(session,own,holder,owner,(base.map_x,base.map_y),point)
+            result.append({'baseId':base.id,'reachable':path is not None,'distanceKm':route_km(session,path) if path else None})
+        checked=sorted([r for r in result if r['reachable']],key=lambda r:r['distanceKm'])
+        return {'bases':checked+[r for r in result if not r['reachable']]}
+
+
 # ---------------- ataki na wrogie armie w marszu (22 Nov 2026) ----------------
 # Armię przeciwnika maszerującą po naszym terytorium (po przekroczeniu granicy) można:
 # (i) bombardować z powietrza, (ii) ostrzelać rakietami z własnego terytorium, (iii) ostrzelać z okrętu —

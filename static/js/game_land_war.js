@@ -31,6 +31,20 @@
         return send(lw().routeUrl,{source_base_id:base.id,target_kind:target.kind,target_id:target.id,reinforce}).catch(error=>({error:error.message}));
     }
     const km=value=>Number(value).toLocaleString('pl-PL',{maximumFractionDigits:1});
+    // 28 Nov 2026: domyślna baza = najbliższa celowi baza z drogą lądową (serwer); bazy bez drogi lądowej są oznaczone i wyłączone.
+    function preferReachable(select,target,reinforce=false){
+        if(!lw().basesUrl||!select)return;
+        const note=make('p','Sprawdzanie dróg lądowych z baz do celu…','land-muted land-reach-note');select.closest('label')?.after(note);
+        send(lw().basesUrl,{target_kind:target.kind,target_id:target.id,reinforce}).then(result=>{
+            const rows=new Map((result.bases||[]).map(row=>[String(row.baseId),row]));
+            for(const option of select.options){const row=rows.get(option.value);
+                if(row&&row.reachable===false){option.disabled=true;if(!option.textContent.includes('brak drogi lądowej'))option.textContent+=' — brak drogi lądowej';}
+                else if(row&&row.reachable&&row.distanceKm!=null&&!option.textContent.includes(' km drogi'))option.textContent+=` — ${km(row.distanceKm)} km drogi`;}
+            const best=(result.bases||[]).find(row=>row.reachable&&[...select.options].some(o=>o.value===String(row.baseId)));
+            if(best){select.value=String(best.baseId);select.dispatchEvent(new Event('change'));note.textContent='Wybrano najbliższą bazę, z której armia dojdzie do celu drogą lądową.';}
+            else note.textContent=(result.bases||[]).some(row=>row.reachable===false)?'Z najbliższych baz nie ma drogi lądowej do celu (morze albo terytorium państwa spoza wojny).':'';
+        }).catch(()=>note.remove());
+    }
     // Odległość do opisu wyceny: droga lądowa z serwera albo (do czasu odpowiedzi) odcinek prosty; komunikat o drodze.
     function routeInfo(route,target,base){
         const direct=Math.hypot(target.point[0]-base.position[0],target.point[1]-base.position[1])*cfg.kmPerUnit;
@@ -185,6 +199,7 @@
             api.fields.append(make('p','Wybrane jednostki pomaszerują z bazy lądowej do okupowanego obiektu i po dotarciu dołączą do wojsk okupacyjnych.','land-muted'));
             const select=api.choose('Baza lądowa, z której wyruszą jednostki','base_id',bases.map(baseOption));
             api.nearestOption?.(select,target.point,value=>bases.find(b=>b.id===Number(value))?.position);
+            preferReachable(select,target,true);
             const room=make('p',null,'land-muted');api.fields.append(room);
             const inputs=Object.fromEntries(UNITS.map(unit=>[unit,api.input(UNIT_LABELS[unit],unit,0,0)]));
             const quote=make('div',null,'land-quote');api.fields.append(quote);
@@ -321,6 +336,7 @@
         api.modal((target.liberate?'Wyzwolenie — wybierz bazę lądową: ':recapture?'Odbicie — wybierz bazę lądową: ':'Wybierz bazę lądową — przemarsz na: ')+target.name,()=>{
             const select=api.choose('Baza lądowa, z której wyruszy armia','base_id',bases.map(baseOption));
             api.nearestOption?.(select,target.point,value=>bases.find(b=>b.id===Number(value))?.position);   // 26 Nov 2026: domyślnie najbliższa celowi
+            preferReachable(select,target);   // 28 Nov 2026: …z drogą lądową do celu
             api.fields.append(make('p','Najpierw wybierz bazę; w następnym kroku wskażesz liczbę żołnierzy i sprzętu.','land-muted'));
         },async data=>{const base=bases.find(b=>b.id===Number(data.get('base_id')));if(!base)throw new Error('Wybierz bazę lądową.');api.dialog.close();invasionModal(target,base,recapture);});
     }

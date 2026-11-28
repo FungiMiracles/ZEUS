@@ -384,8 +384,20 @@
                     const options=kind==='naval'?ships.map(v=>[v.id,vesselName(v)]):sources.map(base=>[base.id,`${baseName(base)} — ${config.regions[base.regionId]?.name || ''}`]).concat(carriers.map(v=>['c'+v.id,`${vesselName(v)} — myśliwce: ${(v.fighters||0)-(v.busyFighters||0)}/${v.fighters}`]));
                     const source=choose(kind==='naval'?'Okręt':kind==='air'?'Baza powietrzna lub lotniskowiec':nuclear?'Silos atomowy (rakiety z głowicą nuklearną)':'Baza startowa',kind==='naval'?'vessel_id':'source_base_id',nuclear?sources.map(base=>[base.id,`${baseName(base)} — rakiety: ${number(base.garrison.warheads||0)}`]):options);source.required=true;
                     {const point=selectedTarget?.point || (selectedCity ? config.cities[selectedCity].point : region.point),now=currentGameTime();
-                        nearestOption(source,point,value=>{const text=String(value);if(text.startsWith('c')){const v=carriers.find(c=>'c'+c.id===text);return v&&shipPosition(v,now);}
-                            if(kind==='naval'){const v=ships.find(c=>c.id===Number(text));return v&&shipPosition(v,now);}return sources.find(base=>base.id===Number(text))?.position;});}
+                        const positionOf=value=>{const text=String(value);if(text.startsWith('c')){const v=carriers.find(c=>'c'+c.id===text);return v&&shipPosition(v,now);}
+                            if(kind==='naval'){const v=ships.find(c=>c.id===Number(text));return v&&shipPosition(v,now);}return sources.find(base=>base.id===Number(text))?.position;};
+                        // 28 Nov 2026: domyślne źródło — najbliższe, z którego cel jest w zasięgu (rakiety: rodzaj z zapasem; myśliwiec: zasięg
+                        // myśliwca; głowica nuklearna: zasięg silosu); źródła poza zasięgiem oznaczone w liście.
+                        const reach=distance=>{if(nuclear)return distance<=(config.nuclear?.range||3000)+0.000001?2:0;
+                            if(kind==='air')return distance<=config.fighterRange+0.000001?2:0;
+                            const fits=Object.entries(config.missileRules).filter(([,r])=>distance>=r.min-0.000001&&distance<=r.max+0.000001).map(([code])=>code);
+                            return fits.some(code=>(config.missiles[code]?.count||0)>0)?2:fits.length?1:0;};
+                        let best=null;
+                        if(point)for(const option of source.options){const position=positionOf(option.value);if(!position)continue;
+                            const distance=Math.hypot(point[0]-position[0],point[1]-position[1])*config.kmPerUnit,score=reach(distance);
+                            if(!score&&!option.textContent.includes('poza zasięgiem'))option.textContent+=' — poza zasięgiem';
+                            if(!best||score>best.score||(score===best.score&&distance<best.distance))best={value:option.value,score,distance};}
+                        if(best)source.value=best.value;else nearestOption(source,point,positionOf);}
                     if(kind==='naval'&&selectedVessel&&ships.some(v=>v.id===selectedVessel.id))source.value=selectedVessel.id;
                     // 17 Nov 2026: wyjaśnienie, gdy żadna baza na terytorium kraju nie ma wyrzutni (np. sprzęt wycofany przy braku środków na utrzymanie).
                     if(kind==='missile'&&!nuclear&&!sources.some(base=>own(base.regionId))){
