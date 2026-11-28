@@ -5,6 +5,7 @@ from game.governance import controlled_ids, controller_id
 from decimal import Decimal
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session, lazyload
+from sqlalchemy.exc import SQLAlchemyError
 from extensions import db
 from models import Panstwo, Miasto, Region, Wojsko, Stosunki, DictStosunkiStan
 from game.finance_models import StateBudget, StateBudgetAllocation
@@ -84,7 +85,13 @@ def enemies(session, country_id):
         or_(Stosunki.PANSTWO_ID == country_id, Stosunki.PANSTWO_ID2 == country_id),
         func.lower(DictStosunkiStan.stan_nazwa).in_(['wojna kinetyczna', 'wojna']),
     )).all()
-    return sorted({owner for a,b in rows if (owner := controller_id(session, b if a == country_id else a)) is not None and owner != country_id})
+    # 28 Nov 2026: państwo, które utraciło suwerenność, nie jest przeciwnikiem (nie ma terytorium ani armii)
+    try:
+        from game.land_war_models import SovereigntyLoss
+        gone = set(session.scalars(select(SovereigntyLoss.panstwo_id)))
+    except SQLAlchemyError:   # przed migracją utraty suwerenności tabeli nie ma
+        gone = set()
+    return sorted({owner for a,b in rows if (owner := controller_id(session, b if a == country_id else a)) is not None and owner != country_id and owner not in gone})
 
 
 def capacities(base):
@@ -471,8 +478,8 @@ def create_order(user_id,data):
             if radar_owner is None:raise FinanceError('Nie znaleziono radaru.')
             list(session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID.in_(sorted({country.PANSTWO_ID,radar_owner}))).order_by(Panstwo.PANSTWO_ID).with_for_update()))
         enemy_ids = enemies(session,country.PANSTWO_ID)
-        if not enemy_ids:
-            raise FinanceError('Państwo nie znajduje się w stanie wojny.')
+        # 28 Nov 2026: atak bez wojny jest możliwy — automatycznie wypowiada wojnę (zgoda gracza: declare_war), game.diplomacy_service
+        from game.diplomacy_service import war_for_attack
         from game.military_models import MilitaryVessel,MissileDefense
         from game.commerce_models import Mine,TradeShipment
         special_target=None;shipment_target=None
@@ -538,11 +545,15 @@ def create_order(user_id,data):
             from game.intelligence_service import known_ids
             host=session.get(Region,special_target.region_id)
             if controller_id(session,host.panstwo_id)!=country.PANSTWO_ID and special_target.id not in known_ids(session,country.PANSTWO_ID,'mines'):raise FinanceError('Brak informacji wywiadowczych o położeniu tej kopalni.')
-        if special_target is not None and controller_id(session,special_target.panstwo_id) not in enemy_ids:raise FinanceError('Cel nie należy do państwa, z którym trwa wojna.')
+        if special_target is not None and not isinstance(special_target,MilitaryVessel) and controller_id(session,special_target.panstwo_id) not in enemy_ids:
+            enemy_ids=war_for_attack(session,country.PANSTWO_ID,controller_id(session,special_target.panstwo_id),data,enemy_ids,game_now(),user_id)
+        if isinstance(special_target,MilitaryVessel) and controller_id(session,special_target.panstwo_id) not in enemy_ids:
+            enemy_ids=war_for_attack(session,country.PANSTWO_ID,controller_id(session,special_target.panstwo_id),data,enemy_ids,game_now(),user_id)
         if sum(data.get(key) is not None for key in ('city_id','target_base_id','target_vessel_id','target_mine_id','target_defense_id','target_shipment_id','target_factory_id','target_power_id','target_radar_id','target_airport_id','target_army_id'))>1:raise FinanceError('Wybierz dokładnie jeden obiekt celu.')
         target = session.scalar(select(Region).options(lazyload('*')).where(Region.region_id == region_id))
-        if target is None or (shipment_target is None and army_target is None and not isinstance(special_target,Mine) and controller_id(session,target.panstwo_id) not in enemy_ids):
-            raise FinanceError('Wybrany region nie należy do państwa, z którym trwa wojna.')
+        if target is None:raise FinanceError('Nie znaleziono regionu celu.')
+        if shipment_target is None and army_target is None and not isinstance(special_target,(Mine,MilitaryVessel)) and controller_id(session,target.panstwo_id) not in enemy_ids:
+            enemy_ids=war_for_attack(session,country.PANSTWO_ID,controller_id(session,target.panstwo_id),data,enemy_ids,game_now(),user_id)
         kind = data.get('kind')
         if kind not in ('air','missile','naval','land'):
             raise FinanceError('Nieprawidłowy rodzaj ataku.')

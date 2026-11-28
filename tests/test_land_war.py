@@ -120,10 +120,19 @@ class CityDefenseTests(LandWarFixture):
 
 class InvasionTests(LandWarFixture):
     def test_conditions_war_and_border(self):
+        # 28 Nov 2026: atak bez wojny wymaga zgody (declare_war) i automatycznie wypowiada wojnę; inne błędy cofają wypowiedzenie
+        from game.diplomacy_service import WAR_PROMPT
+        from game.diplomacy_models import DiplomaticAction
         db.session.query(Stosunki).delete();db.session.commit()
         with self.assertRaises(FinanceError) as error:self.invade(soldiers=10)
-        self.assertIn('wojna',str(error.exception))
-        db.session.add(Stosunki(PANSTWO_ID=1,PANSTWO_ID2=2,stan_id=8));db.session.commit()
+        self.assertEqual(str(error.exception),WAR_PROMPT)
+        with patch('game.road_projects.neighboring_countries',return_value=set()),self.assertRaises(FinanceError) as error:self.invade(soldiers=10,declare_war=True)
+        self.assertIn('graniczyć',str(error.exception))
+        self.assertEqual(db.session.query(Stosunki.stan_id).count(),0)              # odrzucony atak nie wypowiada wojny
+        self.assertTrue(self.invade(soldiers=10,declare_war=True))
+        db.session.expire_all();row=db.session.query(Stosunki.stan_id,Stosunki.relacja_id).one()
+        self.assertEqual(tuple(row),(8,10))                                         # wojna kinetyczna, relacja „wrogie”
+        self.assertEqual(db.session.query(DiplomaticAction).one().params,{'auto':'attack'})
         with patch('game.road_projects.neighboring_countries',return_value=set()),self.assertRaises(FinanceError) as error:self.invade(soldiers=10)
         self.assertIn('graniczyć',str(error.exception))
         with self.assertRaises(FinanceError):self.invade(soldiers=0)
@@ -397,11 +406,13 @@ class OccupationTests(LandWarFixture):
         self.player=2;self.recapture(reserve,'city',10,20000)
         db.session.expire_all();self.assertEqual(db.session.get(Occupation,row.id).status,'ENDED')
 
-    def test_recapture_requires_war(self):
+    def test_recapture_without_war_requires_declaration(self):
+        # 28 Nov 2026: odbicie bez wojny z okupantem — ta sama zgoda na automatyczne wypowiedzenie wojny
+        from game.diplomacy_service import WAR_PROMPT
         row,reserve=self.recapture_setup()
         db.session.query(Stosunki).delete();db.session.commit()
         with self.assertRaises(FinanceError) as error:self.recapture(reserve,'city',10,100)
-        self.assertIn('wojna',str(error.exception))
+        self.assertEqual(str(error.exception),WAR_PROMPT)
 
 
 class SovereigntyTests(LandWarFixture):
@@ -536,7 +547,7 @@ class RecaptureInterfaceTests(LandWarFixture):
         from pathlib import Path
         root=Path(__file__).resolve().parents[1]/'static/js'
         land=(root/'game_land_war.js').read_text();military=(root/'game_military.js').read_text()
-        for text in ("'Odbij miasto'","'Odbij bazę'",'baseActions','cityActions','regionOccupied','Odbicie wymaga trwającej wojny z okupantem.'):self.assertIn(text,land)
+        for text in ("'Odbij miasto'","'Odbij bazę'",'baseActions','cityActions','regionOccupied','warConsent'):self.assertIn(text,land)
         # 25 Nov 2026: operacje na bazach i miastach (także odbicie) w kole opcji na mapie
         self.assertIn('window.GameLandWar?.baseActions?.(item,sink)',military)
         self.assertIn('window.GameLandWar?.cityActions?.(String(item.id),sink)',military)

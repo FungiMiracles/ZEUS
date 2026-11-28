@@ -73,9 +73,10 @@ class AllyLiberationTests(LiberationFixture):
     def test_requires_war_with_occupier_but_no_border(self):
         db.session.execute(update(Occupation).where(Occupation.kind == 'city').values(occupier_id=4))
         db.session.commit()
-        with self.assertRaises(FinanceError) as error:
+        from game.diplomacy_service import WAR_PROMPT
+        with self.assertRaises(FinanceError) as error:   # 28 Nov 2026: bez wojny z okupantem — zgoda na jej wypowiedzenie
             self.invade('city', 20, soldiers=10)
-        self.assertIn('wojny z okupantem', str(error.exception))
+        self.assertEqual(str(error.exception), WAR_PROMPT)
         db.session.execute(update(Occupation).where(Occupation.kind == 'city').values(occupier_id=2))
         db.session.commit()
         # Bez wspólnej granicy — np. z naszej bazy za granicą; wystarczy trasa lądowa do celu.

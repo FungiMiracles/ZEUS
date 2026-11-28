@@ -403,16 +403,15 @@ def world_data(session):
 
 
 def military_airports(session, country, war=False):
-    """Panel obrony: własne lotniska; panel wojenny: także wszystkie lotniska państw, z którymi trwa wojna (bez wywiadu)."""
+    """Panel obrony: własne lotniska; panel wojenny: wszystkie lotniska (bez wywiadu) — 28 Nov 2026: zaatakować można każde
+    państwo (atak bez wojny automatycznie ją wypowiada)."""
     if not _tables_ready(session):
         return []
     own = set(controlled_ids(session, country)) or {country}
-    ids = set(own)
-    if war:
-        from game.military_service import enemies
-        for enemy in enemies(session, country):
-            ids |= set(controlled_ids(session, enemy)) or {enemy}
-    rows = list(session.scalars(select(Airport).where(Airport.panstwo_id.in_(list(ids)), Airport.removed_at.is_(None)).order_by(Airport.id)))
+    query = select(Airport).where(Airport.removed_at.is_(None)).order_by(Airport.id)
+    if not war:
+        query = query.where(Airport.panstwo_id.in_(list(own)))
+    rows = list(session.scalars(query))
     now = game_now()
     names = _names(session, {a.miasto_id for a in rows}, {a.panstwo_id for a in rows})
     result = []

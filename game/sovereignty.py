@@ -159,6 +159,22 @@ def demote_capitals(session, country_id, capital_region_id=None):
     return changed
 
 
+def end_wars(session, defeated, moment):
+    """28 Nov 2026: utrata suwerenności kończy wojny (i zawieszenia broni) pokonanego państwa — stan „pokój” z zapisem w historii
+    stosunków. Wcześniej wojny z państwem bez terytorium trwały w nieskończoność (PAGA2 trzymała flotę w stanie wojny)."""
+    from models import Stosunki
+    from sqlalchemy import or_
+    from game.diplomacy_service import dictionaries, apply_change
+    _, states, neutral = dictionaries(session)
+    hostile = {sid for key, sid in states.items() if key.startswith('wojna') or key == 'zawieszeniebroni'}
+    from sqlalchemy.orm import lazyload
+    rows = list(session.scalars(select(Stosunki).options(lazyload('*')).where(or_(Stosunki.PANSTWO_ID == defeated, Stosunki.PANSTWO_ID2 == defeated),
+                                                       Stosunki.stan_id.in_(hostile)).with_for_update()))
+    for row in rows:
+        apply_change(session, row, row.PANSTWO_ID, row.PANSTWO_ID2, row.relacja_id or neutral, states['pokoj'], moment)
+    return len(rows)
+
+
 def lose_sovereignty(session, defeated, annexer, capital_region_id, occupation_id, moment):
     """The annexer takes over the whole country of `defeated` (inside the annexation transaction)."""
     from game import land_war
@@ -191,6 +207,7 @@ def lose_sovereignty(session, defeated, annexer, capital_region_id, occupation_i
     transferred['land_armies'] = _settle_war(session, defeated, annexer, moment)
     # 28 Nov 2026: bazy państw trzecich na terytorium pokonanego przechodzą na anektującego (z garnizonem i okrętami w porcie)
     transferred['foreign_bases'] = len(land_war.seize_foreign_bases(session, region_ids, annexer, moment))
+    transferred['ended_wars'] = end_wars(session, defeated, moment)   # 28 Nov 2026
     # 14 Nov 2026: the whole remaining GDP follows the territory; population and area are recounted from regions and cities.
     remaining = session.scalar(select(Panstwo.panstwo_PKB).where(Panstwo.PANSTWO_ID == defeated)) or 0
     transferred['gdp'] = land_war.transfer_gdp(session, defeated, annexer, remaining, moment)

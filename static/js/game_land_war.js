@@ -154,7 +154,6 @@
 
     // ---------- odbicie własnego miasta / bazy (11 Nov 2026) ----------
     function recaptureReason(occupied,liberate=false){
-        if(!cfg.enemyIds.includes(occupied.occupierId))return liberate?'Wyzwolenie wymaga trwającej wojny z okupantem.':'Odbicie wymaga trwającej wojny z okupantem.';
         if(!ownLandBases().length)return 'Potrzebna jest własna, sprawna i nieokupowana baza lądowa na mapie.';
         return '';
     }
@@ -323,8 +322,7 @@
         const recapture=target.owner===cfg.countryId;
         const button=make('button','Wprowadź armię lądową','military-action military-attack');button.type='button';button.prepend(api.image(cfg.attackIcons.land));
         let reason='';
-        if(!cfg.enemyIds.includes(enemy))reason='Wojska lądowe można wprowadzić tylko do państwa, z którym trwa wojna.';
-        else if(!recapture&&!(lw().neighbors||[]).includes(enemy))reason='Atakowane państwo musi graniczyć z naszym państwem.';
+        if(!recapture&&!(lw().neighbors||[]).includes(enemy))reason='Atakowane państwo musi graniczyć z naszym państwem.';
         else if(!ownLandBases().length)reason='Potrzebna jest własna, sprawna baza lądowa na mapie.';
         button.disabled=!!reason;if(reason)button.title=reason;
         button.onclick=()=>fresh(()=>chooseBase(target));
@@ -362,7 +360,10 @@
             };
             for(const input of Object.values(inputs))input.oninput=update;update();
         },async data=>{
-            const payload={source_base_id:base.id,target_kind:target.kind,target_id:target.id,request_id:uuid()};
+            // 28 Nov 2026: atak bez wojny automatycznie wypowiada ją państwu, które trzyma cel (potwierdzenie w oknie)
+            const enemy=holder(target.kind,target.id,target.owner);
+            if(api.warConsent&&!api.warConsent(enemy))return;
+            const payload={source_base_id:base.id,target_kind:target.kind,target_id:target.id,request_id:uuid(),declare_war:!!api.declaring?.(enemy)};
             for(const unit of UNITS)payload[unit]=Number(data.get(unit)||0);
             await done(await send(lw().invasionUrl,payload));
         });

@@ -232,7 +232,8 @@ def create_app():
         if type(user_id) is not int:
             return {'game_can_war':False}
         country_id = db.session.scalar(select(GamePlayerCountry.panstwo_id).where(GamePlayerCountry.user_id == user_id))
-        return {'game_can_war':bool(country_id and enemies(db.session,country_id))}
+        # 28 Nov 2026: panel wojenny zawsze dostępny — atak bez wojny automatycznie ją wypowiada
+        return {'game_can_war':bool(country_id)}
 
     @app.context_processor
     def game_budget_navigation():

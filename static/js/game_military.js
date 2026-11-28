@@ -353,7 +353,8 @@
         } else if (config.mode === 'war') {
             const ownBase=selectedTarget?.kind==='base'&&config.bases.find(base=>base.id===selectedTarget.id);
             if(ownBase){const link=make('a',`Zarządzaj: ${baseName(ownBase)}`);link.href=config.defenseUrl+'?base='+ownBase.id;actions.append(link);mapOptionsButton('base',ownBase,actions);return;}   // 25 Nov 2026: opcje w kole na mapie
-            if (!config.enemyIds.includes(selectedTarget?.countryId ?? region.countryId)) { actions.append(make('p','Działania wojenne są dostępne tylko przeciwko państwom, z którymi trwa wojna.')); return; }
+            if (!foreignCountry(selectedTarget?.countryId ?? region.countryId)) { actions.append(make('p','To terytorium naszego państwa.')); return; }
+            if (!config.enemyIds.includes(selectedTarget?.countryId ?? region.countryId)) actions.append(make('p','Z tym państwem nie trwa wojna — atak automatycznie wypowie mu wojnę.','military-region-note'));
             // 25 Nov 2026: cele wskazane na mapie (miasto, baza, okręt, lotniskowiec, statek handlowy) — opcje ataku w kole dookoła celu;
             // region — rząd ikon w miejscu kliknięcia i przyciski w panelu (także dla regionu wybranego z listy).
             if(selectedVessel)actions.append(make('p',`Wybrany okręt #${selectedVessel.id}. Kliknij go ponownie, aby zmienić rozkaz.`));
@@ -361,10 +362,25 @@
             else attackButtons(id,actions);
         }
     }
+    // 28 Nov 2026: zaatakować można każde obce państwo; atak na państwo, z którym nie trwa wojna, automatycznie wypowiada mu
+    // wojnę — pierwsze „Zatwierdź” pokazuje ostrzeżenie (config.warPrompt), drugie wysyła rozkaz z declare_war.
+    const foreignCountry=countryId=>countryId!=null&&countryId!==config.countryId&&!(config.controlledCountryIds||[]).includes(countryId);
+    function warConsent(countryId){
+        if(!foreignCountry(countryId)||config.enemyIds.includes(countryId))return true;
+        const shown=document.getElementById('military-war-consent');
+        if(shown&&shown.dataset.country===String(countryId))return true;
+        shown?.remove();
+        const note=make('p',config.warPrompt,'military-war-consent');note.id='military-war-consent';note.dataset.country=String(countryId);note.setAttribute('role','alert');
+        const name=config.countries?.[String(countryId)];if(name)note.prepend(make('strong',`${name}: `));
+        fields.append(note);note.scrollIntoView({block:'nearest'});
+        document.getElementById('military-dialog-confirm').textContent='Tak, zaatakuj i wypowiedz wojnę';
+        return false;
+    }
+    const declaring=countryId=>foreignCountry(countryId)&&!config.enemyIds.includes(countryId);
     const ATTACK_TARGETS=['base','vessel','shipment'];
     const attackMenuTarget=()=>selectedTarget?ATTACK_TARGETS.includes(selectedTarget.kind):!!selectedCity;
-    // Czy bieżący wybór (region, miasto albo cel) należy do państwa, z którym trwa wojna.
-    function enemySelection(){const region=config.regions[selected];return !!region&&config.mode==='war'&&config.enemyIds.includes(selectedTarget?.countryId ?? region.countryId);}
+    // Czy bieżący wybór (region, miasto albo cel) należy do obcego państwa (28 Nov 2026: wojna nie jest już wymagana).
+    function enemySelection(){const region=config.regions[selected];return !!region&&config.mode==='war'&&foreignCountry(selectedTarget?.countryId ?? (selectedCity?config.cities[selectedCity]?.countryId:null) ?? region.countryId);}
     function attackButtons(id,parent){
         if(!enemySelection())return;
         const region=config.regions[id];
@@ -440,7 +456,9 @@
                     source.onchange=update;if(!nuclear)missile.onchange=update;update();
                 }
             }, async data => {
-                const payload = {kind,region_id:Number(id),is_nuclear:nuclear};
+                const targetCountry=selectedTarget?.countryId ?? (selectedCity?config.cities[selectedCity]?.countryId:null) ?? region.countryId;
+                if(!warConsent(targetCountry))return;
+                const payload = {kind,region_id:Number(id),is_nuclear:nuclear,declare_war:declaring(targetCountry)};
                 if(selectedTarget)payload[selectedTarget.kind==='base'?'target_base_id':selectedTarget.kind==='mine'?'target_mine_id':selectedTarget.kind==='defense'?'target_defense_id':selectedTarget.kind==='shipment'?'target_shipment_id':selectedTarget.kind==='power'?'target_power_id':selectedTarget.kind==='airport'?'target_airport_id':selectedTarget.kind==='factory'?'target_factory_id':selectedTarget.kind==='radar'?'target_radar_id':'target_vessel_id']=selectedTarget.id;
                 if (kind === 'land') for (const resource of ['soldiers','tanks','armored']) payload[resource]=Number(data.get(resource));
                 else {
@@ -484,7 +502,7 @@
         if(base.kind==='naval'&&config.landing&&base.countryId===config.countryId){
             // 28 Nov 2026: desant z okrętu wojennego stacjonującego w bazie
             const control=button('Przeprowadź desant',()=>landingDialog(base),parent,config.landing.icon);
-            const reason=!config.landing.available?'Wymaga technologii „Desant wojsk” (Badania i rozwój).':!config.enemyIds.length?'Desant jest możliwy tylko w czasie wojny.'
+            const reason=!config.landing.available?'Wymaga technologii „Desant wojsk” (Badania i rozwój).'
                 :!base.position||base.health<=0?'Baza musi być sprawna i umieszczona na mapie.':'';
             if(reason){control.disabled=true;control.title=reason;}
         }
@@ -723,7 +741,7 @@
         modal('Przeprowadź desant — '+baseName(base),()=>{
             const confirm=document.getElementById('military-dialog-confirm');confirm.textContent='Wypłyń z desantem';
             if(!data.vessels.length){fields.append(make('p','W bazie nie stoi żaden okręt wojenny. Okręty w rejsie wrócą do bazy, zanim będzie można je wybrać.'));confirm.disabled=true;return;}
-            if(!data.targets.length){fields.append(make('p','Brak celów desantu: potrzebna trwająca wojna z państwem, którego miasta lub znane z wywiadu bazy można zaatakować.'));confirm.disabled=true;return;}
+            if(!data.targets.length){fields.append(make('p','Brak celów desantu.'));confirm.disabled=true;return;}
             const list=make('div',null,'landing-fleet');list.setAttribute('role','radiogroup');list.setAttribute('aria-label','Okręty wojenne w bazie');
             const inputs={};
             for(const vessel of data.vessels){
@@ -772,7 +790,7 @@
             const target=make('select');target.name='target';target.required=true;const empty=make('option','— wybierz cel desantu —');empty.value='';target.append(empty);
             const groups=new Map();
             for(const item of data.targets){if(!groups.has(item.country)){const group=make('optgroup');group.label=item.country||'Państwo';groups.set(item.country,group);target.append(group);}
-                const option=make('option',`${item.kind==='city'?'Miasto':'Baza'}: ${item.name}${item.ownerId!==item.countryId?' (wyzwolenie)':''}`);option.value=`${item.kind}:${item.id}`;groups.get(item.country).append(option);}
+                const option=make('option',`${item.kind==='city'?'Miasto':'Baza'}: ${item.name}${item.ownerId!==item.countryId?' (wyzwolenie)':''}${item.atWar?'':' — bez wojny (atak ją wypowie)'}`);option.value=`${item.kind}:${item.id}`;groups.get(item.country).append(option);}
             const targetRow=make('label','Cel desantu (miasto albo baza)');targetRow.append(target);fields.append(make('h3','Cel'),targetRow);
             const note=make('p',null,'landing-note');fields.append(note);
             function limits(){
@@ -787,7 +805,9 @@
         },formData=>{
             const [kind,id]=String(formData.get('target')||'').split(':');
             if(!kind||!id)throw new Error('Wybierz cel desantu.');
-            return post({action:'landing',base_id:base.id,vessel_id:Number(formData.get('vessel_id')),soldiers:Number(formData.get('soldiers'))||0,tanks:Number(formData.get('tanks'))||0,
+            const chosenTarget=data.targets.find(item=>item.kind===kind&&String(item.id)===id);
+            if(chosenTarget&&!chosenTarget.atWar&&!warConsent(chosenTarget.countryId))return;
+            return post({action:'landing',declare_war:!!(chosenTarget&&!chosenTarget.atWar),base_id:base.id,vessel_id:Number(formData.get('vessel_id')),soldiers:Number(formData.get('soldiers'))||0,tanks:Number(formData.get('tanks'))||0,
                 armored:Number(formData.get('armored'))||0,target_kind:kind,target_id:Number(id),request_id:(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`)});
         });
     }
@@ -823,8 +843,8 @@
             if(noCourse&&/^Wskaż nowy kierunek/.test(label)){node.disabled=true;node.title=noCourse;}}
         if(vessel.kind==='carriers')return;   // z lotniskowca: „Bombarduj z powietrza” przy celu
         const launch=button('Wystrzel rakiety',()=>{selectedVessel=vessel;if(config.mode==='defense'){sessionStorage.setItem('military-vessel',vessel.id);location.href=config.warUrl;}else{document.getElementById('military-feedback').textContent=`Wybrano okręt #${vessel.id}. Kliknij miasto lub region celu, następnie „Zaatakuj z okrętu”.`;if(selected)showRegion(selected,selectedCity,selectedTarget);}},parent,config.attackIcons?.naval);
-        launch.disabled=vessel.status==='returning'||!config.enemyIds.length;
-        if(launch.disabled)launch.title=vessel.status==='returning'?'Okręt wraca do bazy.':'Nie trwa żadna wojna.';
+        launch.disabled=vessel.status==='returning';   // 28 Nov 2026: także bez wojny (atak ją wypowiada)
+        if(launch.disabled)launch.title='Okręt wraca do bazy.';
     }
     function drawShips(){
         const hoveredVessel=[...shipMarkers].find(([id,marker])=>marker.isTooltipOpen())?.[0];   // odświeżenie stanu nie zamyka tooltipu
@@ -996,7 +1016,7 @@
     // Po trafieniu (animacja dociera do celu) stan odświeżany od razu, nie dopiero przy kolejnym cyklu 5 s.
     function refreshAfterImpact(){clearTimeout(impactRefresh);impactRefresh=setTimeout(refreshState,1500);}
     window.GameSatellites?.attach(map,{mode:config.mode,csrf:config.csrf,filterHost:document.querySelector('.military-map-filters')});   // 26 Nov 2026
-    window.GameLandWar?.init({map,config,make,image,number,modal,fields,dialog,input,choose,nearestOption,currentGameTime,refresh:()=>refreshState(),own,baseName,sourceBases,shipPosition,vesselName,ownerFlag,
+    window.GameLandWar?.init({map,config,make,image,number,modal,fields,dialog,input,choose,nearestOption,warConsent,declaring,currentGameTime,refresh:()=>refreshState(),own,baseName,sourceBases,shipPosition,vesselName,ownerFlag,
         menu:(key,point,fill,label)=>openMenu(key,point,fill,label),
         showRegion:(...args)=>showRegion(...args),feedback:text=>{document.getElementById('military-feedback').textContent=text;}});
     window.GameRadar?.attach(map);

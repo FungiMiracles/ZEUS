@@ -666,6 +666,8 @@ class NSV:
 
 
 NAVAL_REACH_KM=1500    # okręt dalej od celów wroga dostaje nowy kierunek
+MAX_PER_TARGET=2       # 28 Nov 2026: najwyżej tyle okrętów jednego państwa przy jednym celu (rozproszenie floty)
+TARGET_RADIUS_KM=60    # okręt, którego cel rejsu leży tak blisko celu wroga, jest „przy” tym celu
 
 
 def sea_point(ctx,point):
@@ -690,7 +692,9 @@ def busy(base_id,kind):
 
 
 def naval_options(ctx,forces,targets,enemies):
-    """Okręty: rejs ku wrogowi, nowy kierunek dla okrętu daleko od wroga, powrót do bazy po wojnie."""
+    """Okręty: rejs ku wrogowi, nowy kierunek dla okrętu daleko od wroga, powrót do bazy po wojnie.
+    28 Nov 2026: powrót także wtedy, gdy przeciwnik nie ma żadnych celów (np. utracił suwerenność), a rejsy rozkładają się
+    na kilka celów (najwyżej MAX_PER_TARGET okrętów przy jednym) — wcześniej cała flota płynęła do jednego punktu."""
     vessels=own_vessels(ctx);options=[]
     points=[(point,owner) for kind,id,region,point,owner,defended in targets if kind in ('city','base')]
     def nearest(position):
@@ -699,19 +703,31 @@ def naval_options(ctx,forces,targets,enemies):
             d=km(ctx,position,point)
             if d is not None and (best is None or d<best[0]):best=(d,point,owner)
         return best
-    if not enemies:
+    if not enemies or not points:
         home=next((b for b in forces.bases if b.kind=='naval' and b.health>0 and b.map_x is not None),None)
         for v in vessels:
             if v.status=='returning':continue
             target=next((b for b in forces.bases if b.id==v.base_id and b.health>0 and b.map_x is not None),home)
             if target is None:continue
-            options.append(Option(key=f'war:vessel:return:{v.id}',domain='war',action='VESSEL_RETURN',label=f'Powrót okrętu #{v.id} do bazy #{target.id} (pokój)',
+            options.append(Option(key=f'war:vessel:return:{v.id}',domain='war',action='VESSEL_RETURN',label=f'Powrót okrętu #{v.id} do bazy #{target.id} ({"pokój" if not enemies else "przeciwnik bez celów"})',
                                   effects={'financial_stability':.3,'defensive_army':.3},base=3.0,payload={'action':'return_vessel','vessel_id':v.id,'base_id':target.id,'group':f'vessel:{v.id}'}))
         return options
-    if not points:return options
+    key=lambda point:(round(point[0],3),round(point[1],3))
+    assigned={}
     for v in vessels:
-        here=nearest(v.position);goal=nearest(v.target)
-        if here is None or goal is None or goal[0]<=NAVAL_REACH_KM:continue
+        if v.status=='returning':continue
+        at=nearest(v.target)
+        if at is not None and at[0]<=TARGET_RADIUS_KM:assigned[key(at[1])]=assigned.get(key(at[1]),0)+1
+    def pick(position):
+        """Najbliższy cel, przy którym jest mniej niż MAX_PER_TARGET naszych okrętów."""
+        ranked=sorted(((d,point,owner) for point,owner in points if (d:=km(ctx,position,point)) is not None),key=lambda item:item[0])
+        return next((item for item in ranked if assigned.get(key(item[1]),0)<MAX_PER_TARGET),None)
+    for v in vessels:
+        goal=nearest(v.target)
+        if goal is None or goal[0]<=NAVAL_REACH_KM:continue
+        here=pick(v.position)
+        if here is None:continue
+        assigned[key(here[1])]=assigned.get(key(here[1]),0)+1
         options.append(Option(key=f'war:vessel:redirect:{v.id}',domain='war',action='VESSEL_REDIRECT',label=f'Nowy kierunek okrętu #{v.id}: wody państwa {here[2]}',target=here[2],stance='hostile',
                               effects={'offensive_army':.8,'conquest':.3},traits={'militarism':.5},base=2.0,notes=[f'Obecny cel rejsu {goal[0]:.0f} km od celów wroga.'],
                               payload={'action':'redirect_vessel','vessel_id':v.id,**dict(zip(('x','y'),sea_point(ctx,here[1]))),'group':f'vessel:{v.id}'}))
@@ -720,8 +736,9 @@ def naval_options(ctx,forces,targets,enemies):
             if b.kind!='naval' or b.health<=0 or b.map_x is None:continue
             for kind in ('warships','submarines'):
                 if (b.garrison or {}).get(kind,0)<=busy(b.id,kind):continue
-                goal=nearest([b.map_x,b.map_y])
-                if goal is None:continue
+                goal=pick([b.map_x,b.map_y])
+                if goal is None:continue   # przy każdym celu jest już komplet naszych okrętów
+                assigned[key(goal[1])]=assigned.get(key(goal[1]),0)+1
                 options.append(Option(key=f'war:vessel:sail:{b.id}:{kind}',domain='war',action='VESSEL_SAIL',label=f'Rejs ({"okręt podwodny" if kind=="submarines" else "okręt wojenny"}) z bazy #{b.id} ku państwu {goal[2]}',
                                       target=goal[2],stance='hostile',effects={'offensive_army':.9,'conquest':.4},traits={'militarism':.6,'loss_tolerance':.2},base=1.0,
                                       notes=[f'Odległość do celu: {goal[0]:.0f} km.'],payload={'action':'sail','base_id':b.id,'vessel_kind':kind,**dict(zip(('x','y'),sea_point(ctx,goal[1]))),'group':f'sail:{b.id}'}))

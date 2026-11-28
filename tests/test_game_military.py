@@ -140,7 +140,7 @@ class MilitaryTests(MilitaryFixture):
     def test_pages_access_csrf_and_country_scope(self):
         with patch('game.military.land_targets',return_value=[]):
             self.assertEqual(self.client.get('/game/obrona-panstwa').status_code,200)
-            self.assertEqual(self.client.get('/game/panel-wojenny').status_code,403)
+            self.assertEqual(self.client.get('/game/panel-wojenny').status_code,200)   # 28 Nov 2026: panel wojenny także bez wojny
         self.assertEqual(self.client.post('/game/obrona-panstwa/zmien',json={}).status_code,403)
         self.assertEqual(self.client.post('/game/obrona-panstwa/zmien',json={'action':'place','kind':'land','count':1,'region_id':2},headers={'X-CSRF-Token':'token'}).status_code,400)
         db.session.add(Stosunki(PANSTWO_ID=1,PANSTWO_ID2=2,stan_id=8));db.session.commit()

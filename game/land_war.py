@@ -383,7 +383,9 @@ def launch_invasion(user_id,data):
             # (require_overland). Po zwycięstwie obiekt wraca do sojusznika, a armia — do swojej bazy (liberate).
             liberation=not recapture and holder!=owner and owner in set(allied_country_ids(session,own))
             if holder not in enemies(session,own):
-                raise FinanceError('Wyzwolenie obiektu sojusznika wymaga trwającej wojny z okupantem.' if liberation else 'Wojska lądowe można wprowadzić tylko do państwa, z którym trwa wojna.')
+                # 28 Nov 2026: atak bez wojny automatycznie wypowiada wojnę państwu, które trzyma cel (zgoda gracza: declare_war)
+                from game.diplomacy_service import war_for_attack
+                war_for_attack(session,own,holder,data,enemies(session,own),game_now(),user_id)
             if not recapture and not liberation and holder not in neighboring_countries(session,own):raise FinanceError('Atakowane państwo musi graniczyć z naszym państwem.')
             if kind=='base' and not recapture and not liberation:
                 from game.intelligence_service import known_ids

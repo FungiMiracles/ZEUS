@@ -122,9 +122,10 @@ class LandingTests(LandingFixture):
             with patch('game.naval_landing.free_equipment', return_value={'tanks': 1, 'armored': 5}):
                 with self.assertRaises(FinanceError) as error: self.launch(vessel.id)
                 self.assertIn('wolnych czołgów', str(error.exception))
-            with patch('game.military_service.enemies', return_value=[]):
+            from game.diplomacy_service import WAR_PROMPT
+            with patch('game.military_service.enemies', return_value=[]):   # 28 Nov 2026: bez wojny — zgoda na jej wypowiedzenie
                 with self.assertRaises(FinanceError) as error: self.launch(vessel.id)
-                self.assertIn('wojna', str(error.exception))
+                self.assertEqual(str(error.exception), WAR_PROMPT)
             with self.assertRaises(FinanceError): self.launch(999)
         finally:
             for item in patches: item.stop()

@@ -125,8 +125,8 @@ def free_equipment(session, country_id):
 # ---------------- cele i miejsce lądowania ----------------
 
 def landing_targets(session, own):
-    """Miasta i bazy, które mogą być celem desantu: trzymane przez państwo, z którym trwa wojna (baza — znana z wywiadu),
-    oraz obiekty sojusznika albo własne okupowane przez takie państwo (wyzwolenie, odbicie)."""
+    """Miasta i bazy, które mogą być celem desantu: każdego obcego państwa (28 Nov 2026 — atak bez wojny wypowiada ją
+    automatycznie; `atWar` mówi, czy wojna już trwa), baza — znana z wywiadu, chyba że to wyzwolenie lub odbicie."""
     from models import Miasto, Panstwo
     from game.governance import controllers
     from game.land_war_models import Occupation
@@ -134,9 +134,9 @@ def landing_targets(session, own):
     from game.trade_diplomacy import allied_country_ids
     from game.military_geography import city_point
     from game.intelligence_service import known_ids
+    from game.governance import controlled_ids
     hostile = set(enemies(session, own))
-    if not hostile:
-        return []
+    ours = set(controlled_ids(session, own)) | {own}
     friends = set(allied_country_ids(session, own)) | {own}
     mapping = controllers(session)
     names = dict(session.execute(select(Panstwo.PANSTWO_ID, Panstwo.panstwo_nazwa)).all())
@@ -147,26 +147,26 @@ def landing_targets(session, own):
     for city_id, name, country in session.execute(select(Miasto.miasto_id, Miasto.miasto_nazwa, Miasto.panstwo_id).where(Miasto.czy_na_mapie == 'TAK')):
         owner = mapping.get(country)
         holder = occupied.get(('city', city_id), owner)
-        if holder not in hostile or (holder != owner and owner not in friends and owner not in hostile):
+        if holder is None or holder in ours:
             continue
         point = city_point(city_id)
         if not point:
             continue
         result.append({'kind': 'city', 'id': city_id, 'name': name, 'countryId': holder, 'country': names.get(holder, ''),
-                       'ownerId': owner, 'point': [float(point[0]), float(point[1])]})
+                       'ownerId': owner, 'atWar': holder in hostile, 'point': [float(point[0]), float(point[1])]})
     known = known_ids(session, own, 'bases')
     for base in session.scalars(select(MilitaryBase).where(MilitaryBase.kind.in_(['land', 'naval', 'air']), MilitaryBase.health > 0,
                                                            MilitaryBase.map_x.is_not(None))):
         owner = mapping.get(base.panstwo_id)
         holder = occupied.get(('base', base.id), owner)
-        if holder not in hostile:
+        if holder is None or holder in ours:
             continue
         liberation = holder != owner and owner in friends
         if not liberation and base.id not in known:
             continue
         result.append({'kind': 'base', 'id': base.id, 'name': base.name or f'{BASES[base.kind][0]} #{base.id}', 'countryId': holder,
-                       'country': names.get(holder, ''), 'ownerId': owner, 'point': [base.map_x, base.map_y]})
-    return sorted(result, key=lambda item: (item['country'], item['kind'], item['name']))
+                       'country': names.get(holder, ''), 'ownerId': owner, 'atWar': holder in hostile, 'point': [base.map_x, base.map_y]})
+    return sorted(result, key=lambda item: (not item['atWar'], item['country'], item['kind'], item['name']))   # najpierw państwa, z którymi trwa wojna
 
 
 def landing_site(session, own, holder, owner, target_point):
@@ -236,8 +236,9 @@ def launch(session, own, user_id, data, now):
         raise FinanceError('Ten obiekt jest już pod kontrolą naszego państwa.')
     liberation = owner != holder and (owner == own or owner in set(allied_country_ids(session, own)))
     if holder not in enemies(session, own):
-        raise FinanceError('Wyzwolenie obiektu sojusznika wymaga trwającej wojny z okupantem.' if liberation
-                           else 'Desant jest możliwy tylko na terytorium państwa, z którym trwa wojna.')
+        # 28 Nov 2026: desant bez wojny automatycznie wypowiada wojnę państwu, które trzyma cel (zgoda gracza: declare_war)
+        from game.diplomacy_service import war_for_attack
+        war_for_attack(session, own, holder, data, enemies(session, own), now, user_id)
     if kind == 'base' and not liberation:
         from game.intelligence_service import known_ids
         if target.id not in known_ids(session, own, 'bases'):

@@ -100,6 +100,55 @@ def apply_change(session,row,a,b,relation,state,now):
 
 JOIN_RELATIONS={'sojusznicze','partnerskiestrategiczne'}   # prośba o dołączenie do wojny: sojusznik lub partner strategiczny
 
+# 28 Nov 2026 (administrator): zaatakować można każde państwo bez względu na relacje — atak na państwo, z którym nie trwa
+# wojna, automatycznie wypowiada mu wojnę (relacja spada do „wrogie”, sojusz/partnerstwo zostaje zerwane). Zawieszenie broni
+# i karencja po zawarciu pokoju nadal blokują atak. Gracz potwierdza to w oknie ataku (declare_war w żądaniu).
+WAR_PROMPT='Atak na państwo spowoduje automatyczne wypowiedzenie mu wojny. Czy chcesz zaatakować?'
+
+
+def declare_war_for_attack(session,source,target,now,*,sender_user_id=None):
+    """Wypowiedzenie wojny wymuszone atakiem (bez wymogu złych stosunków). None — wojna już trwa; inaczej akcja WAR."""
+    if source==target or controller_id(session,target)!=target:raise DiplomacyError('Nieprawidłowe państwo celu.',400)
+    if session.scalar(select(Panstwo.status).where(Panstwo.PANSTWO_ID==target))!='aktywne':raise DiplomacyError('Państwo celu nie jest aktywne.',400)
+    a,b=sorted((source,target));lock_pair(session,a,b)
+    relations,states,neutral=dictionaries(session)
+    row,relation,state,revision=pair_state(session,a,b,neutral,states['pokoj'])
+    if state==states['wojnakinetyczna']:return None
+    if (until:=ceasefire_until(session,source,target,now)):raise DiplomacyError(ceasefire_message(until))
+    if (until:=peace_grace_until(session,source,target,now)):raise DiplomacyError(grace_message(until))
+    hostile=next((id for id,name in relations.items() if normalized(name)=='wrogie'),None)
+    new_relation=relation if normalized(relations.get(relation) or '') in ('wrogie','egzystencjalniewrogie') or hostile is None else hostile
+    pair=or_((DiplomaticAction.source_country_id==a)&(DiplomaticAction.target_country_id==b),(DiplomaticAction.source_country_id==b)&(DiplomaticAction.target_country_id==a))
+    for old in session.scalars(select(DiplomaticAction).where(pair,DiplomaticAction.status=='PENDING').with_for_update()):old.status='EXPIRED';old.decided_at=utc_now()
+    names=dict(session.execute(select(Panstwo.PANSTWO_ID,Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID.in_([source,target]))).all())
+    recipient=session.scalar(select(GameUser.id).join(GamePlayerCountry,GamePlayerCountry.user_id==GameUser.id).where(GamePlayerCountry.panstwo_id==target,GameUser.is_active.is_(True)))
+    action=DiplomaticAction(sender_user_id=sender_user_id,recipient_user_id=recipient,source_country_id=source,target_country_id=target,source_country_name=names[source],
+                            target_country_name=names[target],kind='WAR',status='APPLIED',proposed_relation_id=None,params={'auto':'attack'},expected_relation_id=relation,
+                            expected_state_id=state,expected_audit_id=revision,decided_at=utc_now())
+    session.add(action)
+    action.autonomy_audit_id=apply_change(session,row,a,b,new_relation,states['wojnakinetyczna'],now)
+    session.flush()
+    from flask import current_app
+    if action.autonomy_audit_id and current_app.config.get('AUTONOMY_ENABLED'):
+        from game.autonomy_memory import link_source
+        link_source(session,'audit',action.autonomy_audit_id,source,target,{'previous_relation':relation,'previous_state':state})
+    if recipient is not None:session.add(GameNotification(user_id=recipient,diplomatic_action_id=action.id,notification_type='DIPLOMACY',created_at=action.created_at))
+    return action
+
+
+def war_for_attack(session,source,target,data,enemy_ids,now,user_id=None):
+    """Atak na `target`: trwa wojna — bez zmian; inaczej wymagana zgoda (declare_war) i automatyczne wypowiedzenie wojny.
+    Zwraca uzupełnioną listę przeciwników. Błędy jako FinanceError (komunikat dla gracza)."""
+    from game.finance_service import FinanceError
+    from game.governance import controlled_ids
+    if target is None:raise FinanceError('Nie znaleziono państwa celu.')
+    if target in set(controlled_ids(session,source))|{source}:raise FinanceError('Nie można zaatakować własnego państwa.')
+    if target in set(enemy_ids):return list(enemy_ids)
+    if not (isinstance(data,dict) and data.get('declare_war') is True):raise FinanceError(WAR_PROMPT)
+    try:declare_war_for_attack(session,source,target,now,sender_user_id=user_id)
+    except DiplomacyError as error:raise FinanceError(str(error)) from None
+    return [*enemy_ids,target]
+
 
 def lock_countries(session,ids):
     list(session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID.in_(sorted(set(ids)))).order_by(Panstwo.PANSTWO_ID).with_for_update()))

@@ -33,9 +33,7 @@ def render_military(mode):
     user,country = player()
     if user is None:
         return redirect(url_for('wejscie'))
-    enemy_ids = enemies(db.session,country.PANSTWO_ID)
-    if mode == 'war' and not enemy_ids:
-        abort(403,description='Panel wojenny jest dostępny wyłącznie podczas wojny.')
+    enemy_ids = enemies(db.session,country.PANSTWO_ID)   # 28 Nov 2026: panel wojenny dostępny także bez wojny (atak ją wypowiada)
     session.setdefault('game_csrf_token',secrets.token_urlsafe(32))
     complete_flights(db.session,game_now(),country.PANSTWO_ID)
     from game.land_war import complete_marches
@@ -112,7 +110,8 @@ def render_military(mode):
             'siloIcon':url_for('static',filename='icons/SILOS ATOMOWY.svg'),
             'gameNow':game_now().isoformat()+'Z','timeMultiplier':get_time_multiplier(),
             'kmPerUnit':calibration(db.session).km_per_unit,
-            'stateUrl':url_for('game_military.map_state'),
+            'stateUrl':url_for('game_military.map_state',mode='war') if mode=='war' else url_for('game_military.map_state'),
+            'warPrompt':__import__('game.diplomacy_service',fromlist=['WAR_PROMPT']).WAR_PROMPT,
             'missileRules':{code:{'min':low,'max':high,'speed':speed} for code,(low,high,speed) in MISSILE_FLIGHT.items()},
             'fighterSpeed':FIGHTER_SPEED,'maxSalvo':MAX_SALVO,
             'salvo':{'fighter':__import__('game.military_flights',fromlist=['FIGHTER_MISSILES']).FIGHTER_MISSILES,'launcher':__import__('game.military_flights',fromlist=['LAUNCHER_SALVO']).LAUNCHER_SALVO,'warship':__import__('game.military_flights',fromlist=['WARSHIP_SALVO']).WARSHIP_SALVO},
@@ -292,7 +291,7 @@ def map_state():
     db.session.scalar(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID==country.PANSTWO_ID).with_for_update())
     settle_vessels(db.session,game_now(),country.PANSTWO_ID)
     army=army_for_country(db.session, country.PANSTWO_ID, lock=False)
-    world=bool(enemies(db.session,country.PANSTWO_ID))
+    world=request.args.get('mode')=='war' or bool(enemies(db.session,country.PANSTWO_ID))   # 28 Nov 2026: panel wojenny — cele wszystkich państw
     from game.trade_navigation import visible_shipments
     response=jsonify(airports=visible_airports(country.PANSTWO_ID,world),power=visible_power(country.PANSTWO_ID,world),factories=visible_factories(country.PANSTWO_ID,world),tradeShips=visible_shipments(db.session,country.PANSTWO_ID),gameNow=game_now().isoformat()+'Z',timeMultiplier=get_time_multiplier(),flights=visible_flights(country.PANSTWO_ID),
         defenses=visible_defenses(country.PANSTWO_ID,bool(enemies(db.session,country.PANSTWO_ID))),vessels=visible_vessels(country.PANSTWO_ID,bool(enemies(db.session,country.PANSTWO_ID))),bases=visible_base_data(country.PANSTWO_ID,world),mines=visible_mines(country.PANSTWO_ID,world),
