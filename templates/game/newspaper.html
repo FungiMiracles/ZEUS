@@ -1,7 +1,7 @@
 {% extends 'game/game_base_layout.html' %}
 {% block title %}Entenda News — Wydarzenia{% endblock %}
 {% block body_class %}newspaper-page{% endblock %}
-{% block late_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game_newspaper.css', v='20261128-news-5') }}">{% endblock %}
+{% block late_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game_newspaper.css', v='20261128-news-6') }}">{% endblock %}
 {% block content %}
 {# 28 Nov 2026: ekran „Wydarzenia” — miesięczna gazeta „Entenda News” (game.newspaper) #}
 <article class="newspaper" aria-labelledby="newspaper-title">
@@ -73,7 +73,6 @@
     <ol class="newspaper-chronicle-list">
       {% for item in content.events %}{% set fact = event_facts.get(item.id) or {} %}
       <li class="newspaper-chronicle-item">
-        {% if fact.scale %}<span class="newspaper-scale" title="Skala zdarzenia">Skala {{ fact.scale }}</span>{% endif %}
         <h3>{{ item.title }}</h3>
         <p>{{ item.body }}</p>
         {% if fact.victims %}<p class="newspaper-chronicle-meta">Ofiary: {{ '{:,}'.format(fact.victims|int).replace(',', ' ') }}</p>{% endif %}
@@ -105,8 +104,14 @@
     {% if stats and stats.mining and stats.mining['items'] %}
     <table class="newspaper-table">
       <caption>Wydobycie surowców{% if stats.mining.source != 'zmiana złóż' %} (szacunek wg czynnych kopalń){% endif %}</caption>
-      <thead><tr><th scope="col">Surowiec</th><th scope="col" class="is-number">Ilość</th><th scope="col" class="is-number">Czynne kopalnie</th></tr></thead>
-      <tbody>{% for row in stats.mining['items'] %}<tr><th scope="row">{{ row.resource }}</th><td>{{ '{:,}'.format(row.amount|int).replace(',', ' ') }}</td><td>{{ row.mines }}</td></tr>{% endfor %}</tbody>
+      <thead><tr><th scope="col">Surowiec</th><th scope="col" class="is-number">Ilość</th><th scope="col" class="is-number">Zmiana m/m</th><th scope="col" class="is-number">Czynne kopalnie</th></tr></thead>
+      <tbody>{% for row in stats.mining['items'] %}{% set icon = resource_icons.get(row.code or row.resource) %}
+        <tr><th scope="row"><span class="newspaper-resource">{% if icon %}<img src="{{ icon }}" alt="" width="22" height="22">{% endif %}{{ row.resource }}</span></th>
+        <td>{{ '{:,}'.format(row.amount|int).replace(',', ' ') }}</td>
+        <td>{% if not stats.mining.compared %}<span class="newspaper-change" title="Brak poprzedniego wydania do porównania">—</span>
+            {% elif row.change_pct is none %}<span class="newspaper-change is-new" title="Surowiec nie był wydobywany w poprzednim miesiącu">nowy</span>
+            {% else %}<span class="newspaper-change {{ 'is-up' if row.change_pct > 0 else 'is-down' if row.change_pct < 0 else '' }}">{{ ('+' if row.change_pct > 0 else '') ~ ('%.1f' % row.change_pct).replace('.', ',') }}%</span>{% endif %}</td>
+        <td>{{ row.mines }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
   </section>

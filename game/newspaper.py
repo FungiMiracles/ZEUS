@@ -6,8 +6,11 @@ Raz na miesiąc Entendy ZEUS zbiera fakty z minionego miesiąca (wyłącznie dan
   pozyskanie broni atomowej, utrata niepodległości (kolejne wydarzenia tej rangi trafiają na początek mniejszych newsów),
 - mniejsze newsy: opracowane technologie, nowe linie kolejowe, nowe lotniska, pozwolenia na bazy w obcym państwie,
 - statystyki miesiąca: kontakty handlowe, wydobycie surowców, pożyczki z MFW,
-- (28 Nov 2026) kronika: 5 najważniejszych zdarzeń z generatora zdarzeń (od najwyższej skali w dół) oraz informacja,
-  czy wszystkie państwa w grze (gracze i autonomiczne państwa PAGA2) ustaliły budżet na okres obejmujący ten miesiąc.
+- (28 Nov 2026) kronika: 5 najważniejszych zdarzeń z generatora zdarzeń (od najwyższej skali w dół, najwyżej jedno
+  zdarzenie danego typu) oraz informacja, czy wszystkie państwa w grze (gracze i autonomiczne państwa PAGA2) ustaliły
+  budżet na okres obejmujący ten miesiąc. Państwa, które utraciły suwerenność, nie pojawiają się w kronice, w mniejszych
+  newsach ani w zestawieniu budżetów (wiadomość o samej utracie niepodległości zostaje).
+- wydobycie surowców ma porównanie z poprzednim wydaniem (zmiana procentowa).
 
 Teksty pisze model AI odpowiedzialny za wpisy na forum (Groq, zastępczo Gemini — PAGA MULTI-AI). Model dostaje tylko
 zebrane fakty i nie może dodawać nowych. Gdy modele są wyłączone albo trzykrotnie zawiodą, wydanie ukazuje się z tekstem
@@ -34,6 +37,8 @@ MAX_PER_KIND=4   # mniejsze newsy jednego rodzaju (np. kolej) nie wypierają poz
 TEXT_LIMITS={'title':160,'body':1800}
 MAX_EVENTS=5
 MAX_MISSING_LISTED=12
+RESOURCE_ICONS={'wegiel_kamienny':'WEGIEL.svg','ropa_naftowa':'ROPA.svg','zloto':'ZŁOTO.svg','srebro':'SREBRO.svg','kamien':'KAMIEŃ.svg',
+                'natsyt':'NATSYT.svg','kerbit':'KERBIT.svg','cemium':'CEMIUM.svg','uran':'URAN.svg','zelazo':'ŻELAZO.svg'}
 
 
 class NewspaperIssue(db.Model):
@@ -114,10 +119,19 @@ def deposits(session):
 
 # ---------------- fakty miesiąca ----------------
 
-def collect_facts(session,start,end,previous,current):
+def lost_countries(session):
+    """Państwa, które utraciły suwerenność (aneksja stolicy) — nie prowadzą już budżetu ani własnej polityki."""
+    try:
+        from game.land_war_models import SovereigntyLoss
+        return set(session.scalars(select(SovereigntyLoss.panstwo_id)))
+    except Exception:return set()
+
+
+def collect_facts(session,start,end,previous,current,previous_stats=None):
     from models import Panstwo
     names={id:name for id,name in session.execute(select(Panstwo.PANSTWO_ID,Panstwo.panstwo_nazwa))}
     name=lambda id:names.get(int(id),f'państwo {id}') if id is not None else 'nieznane państwo'
+    lost=lost_countries(session);lost_names={name(id) for id in lost}
     events=[]
     events+=_diplomacy(session,start,end,name)
     events+=_satellites(session,start,end,name)
@@ -129,7 +143,7 @@ def collect_facts(session,start,end,previous,current):
         events+=_nuclear(previous,current,name)
         events+=_permits(session,previous,current,name)
     main=sorted([e for e in events if e['kind'] in MAIN_PRIORITY],key=lambda e:(MAIN_PRIORITY.index(e['kind']),e.get('at') or ''))
-    minor=sorted([e for e in events if e['kind'] in MINOR_ORDER],key=lambda e:(MINOR_ORDER.index(e['kind']),e.get('at') or ''))
+    minor=sorted([e for e in events if e['kind'] in MINOR_ORDER and not lost_names.intersection(e.get('countries') or [])],key=lambda e:(MINOR_ORDER.index(e['kind']),e.get('at') or ''))
     used={};limited=[]
     for item in minor:
         used[item['kind']]=used.get(item['kind'],0)+1
@@ -137,29 +151,33 @@ def collect_facts(session,start,end,previous,current):
     minor=limited
     lead=main[0] if main else None
     others=(main[1:]+minor)[:MAX_MINOR]
-    chronicle=generator_events(session,start,end,name)
+    chronicle=generator_events(session,start,end,name,lost)
     for index,item in enumerate(([lead] if lead else [])+others+chronicle,start=1):item['id']=index
-    stats=statistics(session,start,end,previous,current,name)
-    stats['budgets']=budgets(session,start,name)
+    stats=statistics(session,start,end,previous,current,name,previous_stats)
+    stats['budgets']=budgets(session,start,name,lost)
     return {'month':month_label(start.year,start.month),'period':[start.isoformat(),end.isoformat()],'lead':lead,'news':others,
             'events':chronicle,'stats':stats,'baseline':bool(previous)}
 
 
-def generator_events(session,start,end,name):
-    """Najważniejsze zdarzenia z generatora zdarzeń w miesiącu: od najwyższej skali, przy równej skali — więcej ofiar, wcześniej."""
+def generator_events(session,start,end,name,lost=frozenset()):
+    """Najważniejsze zdarzenia z generatora zdarzeń w miesiącu: od najwyższej skali, przy równej skali — więcej ofiar, wcześniej.
+    Najwyżej jedno zdarzenie danego typu; bez zdarzeń w państwach, które utraciły suwerenność."""
     from models import Zdarzenie,Region
     rows=session.execute(select(Zdarzenie,Region.region_nazwa,func.coalesce(Zdarzenie.panstwo_id,Region.panstwo_id))
                          .outerjoin(Region,Zdarzenie.region_id==Region.region_id)
                          .where(Zdarzenie.data_entenda>=start,Zdarzenie.data_entenda<end,Zdarzenie.data_usuniecia.is_(None),
                                 Zdarzenie.opis_wygenerowany.is_not(None),Zdarzenie.opis_wygenerowany!='')
                          .order_by(func.coalesce(Zdarzenie.skala,0).desc(),func.coalesce(Zdarzenie.ilosc_ofiar,0).desc(),Zdarzenie.data_entenda,Zdarzenie.zdarzenie_id)
-                         .limit(MAX_EVENTS))
-    result=[]
+                         .limit(500))
+    result=[];kinds=set()
     for event,region,country in rows:
+        if len(result)>=MAX_EVENTS:break
+        if event.zdarzenie_typ in kinds or (country is not None and country in lost):continue
+        kinds.add(event.zdarzenie_typ)
         text=' '.join(event.opis_wygenerowany.split())
         head,sep,rest=text.partition(' : ')
         if sep and len(head)<=60 and rest:text=rest   # opis generatora zaczyna się czasem od „Państwo : …”
-        result.append({'kind':'GENERATOR','event_id':event.zdarzenie_id,'scale':event.skala,'victims':int(event.ilosc_ofiar or 0),
+        result.append({'kind':'GENERATOR','event_id':event.zdarzenie_id,'type':event.zdarzenie_typ,'scale':event.skala,'victims':int(event.ilosc_ofiar or 0),
                        'country':name(country) if country is not None else None,'region':region,'at':event.data_entenda.isoformat() if event.data_entenda else None,
                        'countries':[name(country)] if country is not None else [],'fact':text[:TEXT_LIMITS['body']]})
     return result
@@ -171,7 +189,7 @@ def period_label(year,period):
     return f'{roman} {"kwartał" if is_quarterly(year,period) else "półrocze"} {year}'
 
 
-def budgets(session,moment,name):
+def budgets(session,moment,name,lost=frozenset()):
     """Czy wszystkie państwa w grze ustaliły budżet na okres obejmujący `moment`. W grze: suwerenne, aktywne państwa
     graczy i państwa PAGA2 z włączoną autonomią (pozostałe państwa nie prowadzą budżetu)."""
     from models import Panstwo
@@ -185,7 +203,7 @@ def budgets(session,moment,name):
         playing|=set(session.scalars(select(Paga2Profile.panstwo_id).where(Paga2Profile.autonomy_enabled.is_(True))))
     except Exception:pass
     sovereign=set(session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.status=='aktywne',Panstwo.czy_suwerenny=='TAK')))
-    expected=playing&sovereign
+    expected=(playing&sovereign)-set(lost)
     done=set(session.scalars(select(StateBudget.panstwo_id).where(StateBudget.game_year==year,StateBudget.period==period)))&expected
     missing=sorted((name(id) for id in expected-done),key=str.lower)
     return {'period':period_label(year,period),'expected':len(expected),'set':len(done),'all':bool(expected) and not missing,'missing':missing}
@@ -303,7 +321,7 @@ def _permits(session,previous,current,name):
              'fact':f'Państwo {name(host)} zezwoliło państwu {name(guest)} na budowę bazy wojskowej w regionie {regions.get(region,"—")}.'} for _,host,guest,region in new]
 
 
-def statistics(session,start,end,previous,current,name):
+def statistics(session,start,end,previous,current,name,previous_stats=None):
     from game.commerce_models import TradeShipment,Mine
     from game.industry_catalog import MINE_RULES
     from services.natural_resources import RESOURCES
@@ -330,16 +348,33 @@ def statistics(session,start,end,previous,current,name):
             change=int(previous['deposits'].get(code,amount))-int(amount)
             if change>0:extracted[code]=change
     source='zmiana złóż' if extracted else 'szacunek'
-    mining=[{'resource':labels.get(code,code),'amount':extracted.get(code,item['estimate']) if extracted else item['estimate'],'mines':item['mines']}
+    mining=[{'code':code,'resource':labels.get(code,code),'amount':extracted.get(code,item['estimate']) if extracted else item['estimate'],'mines':item['mines']}
             for code,item in active.items()]
     for code,amount in extracted.items():
-        if code not in active:mining.append({'resource':labels.get(code,code),'amount':amount,'mines':0})
+        if code not in active:mining.append({'code':code,'resource':labels.get(code,code),'amount':amount,'mines':0})
     mining=sorted([m for m in mining if m['amount']>0],key=lambda m:-m['amount'])[:8]
+    compared=mining_change(mining,previous_stats,labels)
     from game.imf_models import ImfLoan
     loans=list(session.execute(select(ImfLoan.borrower_id,ImfLoan.amount).where(ImfLoan.status!='rejected',ImfLoan.created_game_at>=start,ImfLoan.created_game_at<end)))
     total=sum((Decimal(amount) for _,amount in loans),Decimal(0))
     imf={'loans':len(loans),'total_bln':float(round(total/Decimal(1000000000),1)),'borrowers':sorted({name(b) for b,_ in loans})}
-    return {'trade':trade,'mining':{'source':source,'items':mining},'imf':imf}
+    return {'trade':trade,'mining':{'source':source,'items':mining,'compared':compared},'imf':imf}
+
+
+def mining_change(items,previous_stats,labels):
+    """Uzupełnia pozycje wydobycia o ilość z poprzedniego wydania i zmianę procentową. False, gdy nie ma poprzedniego wydania."""
+    previous=((previous_stats or {}).get('mining') or {}).get('items')
+    if previous is None:return False
+    codes={label:code for code,label in labels.items()}
+    before={}
+    for row in previous:
+        code=row.get('code') or codes.get(row.get('resource'))
+        if code:before[code]=int(row.get('amount') or 0)
+    for item in items:
+        old=before.get(item['code'])
+        item['previous']=old
+        item['change_pct']=round((int(item['amount'])-old)*100/old,1) if old else None
+    return True
 
 
 # ---------------- teksty ----------------
@@ -476,7 +511,8 @@ def ensure_issue(session,now):
     previous=session.scalar(select(NewspaperIssue).order_by(NewspaperIssue.period_start.desc()).limit(1))
     if previous is not None and previous.period_start>start:return None   # zegar cofnięty — nie odtwarzamy starszych wydań
     current=snapshot(session,now)
-    facts=collect_facts(session,start,end,previous.snapshot if previous is not None else None,current)
+    facts=collect_facts(session,start,end,previous.snapshot if previous is not None else None,current,
+                        (previous.facts or {}).get('stats') if previous is not None else None)
     issue=NewspaperIssue(game_year=start.year,game_month=start.month,period_start=start,period_end=end,status='PENDING',facts=facts,snapshot=current,attempts=0,created_at=utc_now())
     session.add(issue);session.flush()
     return issue
@@ -546,7 +582,9 @@ def page():
         elif issues:issue=db.session.get(NewspaperIssue,issues[0].id)
     from game.finance_service import game_now
     now=game_now()
-    return render_template('game/newspaper.html',issue=issue,issues=[{'id':row.id,'label':month_label(row.game_year,row.game_month)} for row in issues],
+    from services.natural_resources import RESOURCES
+    icons={key:url_for('static',filename='icons/'+RESOURCE_ICONS[code],v='20261108-ui2') for code,label in RESOURCES if code in RESOURCE_ICONS for key in (code,label)}
+    return render_template('game/newspaper.html',issue=issue,resource_icons=icons,issues=[{'id':row.id,'label':month_label(row.game_year,row.game_month)} for row in issues],
                            label=month_label(issue.game_year,issue.game_month) if issue else None,
                            edition_date=f'1 {MONTHS_GEN[issue.period_end.month-1]} {issue.period_end.year}' if issue else None,
                            next_label=f'1 {MONTHS_GEN[(now.month)%12]} {now.year+(1 if now.month==12 else 0)}',
