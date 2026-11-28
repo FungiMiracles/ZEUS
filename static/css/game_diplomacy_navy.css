@@ -140,3 +140,10 @@ html body.game-app.game-navy.game-civic.diplomacy-room #diplomacy-map button.dip
 html body.game-app.game-navy.game-civic.diplomacy-room #diplomacy-map button.diplomacy-action-button.action-war{background:#b3261e;border-color:#b3261e}
 html body.game-app.game-navy.game-civic.diplomacy-room #diplomacy-map button.diplomacy-action-button.action-war:hover{background:#d0352b}
 html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-proposals .diplomacy-proposal-group h3{text-align:left}
+/* 28 Nov 2026: decyzja zbiorcza — wygląd zgodny z kartami propozycji */
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-bulk{background:var(--dip-soft);border:1px solid var(--dip-line);border-radius:7px;padding:10px 14px}
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-bulk-all{font-size:13px}
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-bulk button{min-height:36px;padding:6px 14px}
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-bulk button[value=reject]{background:#fff;color:#b3261e;border-color:#b3261e}
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-bulk button[value=reject]:hover:not(:disabled){background:#fbeaea}
+html body.game-app.game-navy.game-civic.diplomacy-room .diplomacy-proposal-card.is-selected{border-color:var(--dip-navy);box-shadow:0 0 0 2px #1e3a5f2e}

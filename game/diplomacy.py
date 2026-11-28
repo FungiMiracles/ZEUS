@@ -172,10 +172,11 @@ def page():
                 'kind':action.kind,
                 'relation':proposal_label(action,relation_labels),
                 'decisionUrl':url_for('game_diplomacy.decide',action_id=action.id)} for action in pending]
+    bulk_url=url_for('game_diplomacy.decide_many')
     return render_template(
         "game/dyplomacja.html", game_user=user, game_country=country_summary(country),
         game_home_url=url_for("game_main_page"), game_logout_url=url_for("game_logout"),
-        game_active_page="diplomacy", relations=relations, diplomacy_proposals=proposals, world_wars=world_wars,
+        game_active_page="diplomacy", relations=relations, diplomacy_proposals=proposals, diplomacy_bulk_url=bulk_url, world_wars=world_wars,
         legend=[{"name": item.relacja_nazwa, "color": colors[item.relacja_id]} for item in relations],
         diplomacy_map={"peaceGraceDays": PEACE_GRACE_DAYS, "ceasefireDays": [CEASEFIRE_MIN_DAYS, CEASEFIRE_MAX_DAYS], "relationRanks": {id:relation_rank(label) for id,label in relation_labels.items()}, "pactRelations": [id for id,label in relation_labels.items() if is_pact(label)], "countries": data, "countriesUrl": url_for('region_sovereignty.country_boundaries'),
                        "actionUrl": url_for("game_diplomacy.create_action")},
@@ -214,6 +215,59 @@ def decide(action_id):
         return jsonify(message='Zaakceptowano propozycję.' if decision=='accept' else 'Odrzucono propozycję.')
     except DiplomacyError as error:return fail(str(error),error.status)
     except SQLAlchemyError:return fail('Nie udało się zapisać decyzji. Spróbuj ponownie.',503)
+
+
+MAX_BULK_DECISIONS=100
+
+
+def received_pending_ids(user,country):
+    """Oczekujące propozycje skierowane do gracza (od najstarszej) — te same, które ekran pokazuje jako „Otrzymane”."""
+    from game.paga_ai_actor import current_actor
+    recipient=DiplomaticAction.recipient_user_id==user.id
+    if current_actor() is not None:recipient=or_(recipient,DiplomaticAction.recipient_user_id.is_(None))
+    return list(db.session.scalars(select(DiplomaticAction.id).where(DiplomaticAction.kind.in_(PROPOSAL_KINDS),DiplomaticAction.status=='PENDING',
+        DiplomaticAction.target_country_id==country.PANSTWO_ID,recipient).order_by(DiplomaticAction.id)))
+
+
+@diplomacy_bp.post('/propozycje/decyzja-zbiorcza')
+def decide_many():
+    """28 Nov 2026: akceptacja lub odrzucenie zaznaczonych albo wszystkich otrzymanych propozycji. Każda propozycja jest
+    rozpatrywana osobno (własny punkt zapisu) tymi samymi regułami co pojedyncza decyzja — błąd jednej nie cofa pozostałych."""
+    user,country=player()
+    if user is None:return jsonify(error='Zaloguj się ponownie.'),401
+    validate_csrf()
+    decision=request.form.get('decision')
+    if decision not in ('accept','reject'):return fail('Nieprawidłowa decyzja.',400)
+    allowed=received_pending_ids(user,country)
+    if request.form.get('scope')=='all':ids=allowed
+    else:
+        try:wanted={int(value) for value in request.form.getlist('ids')}
+        except ValueError:return fail('Nieprawidłowe propozycje.',400)
+        ids=[id for id in allowed if id in wanted]
+        if not wanted:return fail('Zaznacz co najmniej jedną propozycję.',400)
+    ids=ids[:MAX_BULK_DECISIONS]
+    if not ids:return fail('Brak oczekujących propozycji do rozpatrzenia.',409)
+    from game.diplomacy_service import decide_action,DiplomacyError
+    done=expired=failed=0;errors=[]
+    try:
+        for id in ids:
+            savepoint=db.session.begin_nested()
+            try:
+                status=decide_action(db.session,id,country.PANSTWO_ID,decision=='accept',get_current_entenda_datetime(),user_id=user.id)
+                savepoint.commit()
+                if status=='EXPIRED':expired+=1
+                else:done+=1
+            except DiplomacyError as error:
+                savepoint.rollback();failed+=1
+                if str(error) not in errors:errors.append(str(error))
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback();return fail('Nie udało się zapisać decyzji. Spróbuj ponownie.',503)
+    verb='Zaakceptowano' if decision=='accept' else 'Odrzucono'
+    parts=[f'{verb} propozycje: {done}.']
+    if expired:parts.append(f'Nieaktualne (stosunki lub przypisanie graczy uległy zmianie): {expired}.')
+    if failed:parts.append(f'Nie rozpatrzono: {failed} ({"; ".join(errors[:3])}).')
+    return jsonify(message=' '.join(parts),done=done,expired=expired,failed=failed),200 if done else 409
 
 
 def notification_text(action,user_id):

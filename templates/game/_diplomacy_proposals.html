@@ -4,8 +4,24 @@
     {% for outgoing,title in [(false,'Otrzymane propozycje'),(true,'Wysłane propozycje')] %}
     <section class="diplomacy-proposal-group" aria-label="{{ title }}">
       <h3>{{ title }}</h3>
+      {% set received_count = diplomacy_proposals|selectattr('outgoing','equalto',false)|list|length %}
+      {% if not outgoing and received_count %}
+      {# 28 Nov 2026: decyzja zbiorcza — zaznaczone albo wszystkie otrzymane propozycje #}
+      <form id="diplomacy-bulk" class="diplomacy-bulk" method="post" action="{{ diplomacy_bulk_url }}" data-diplomacy-bulk-form>
+        <input type="hidden" name="csrf_token" value="{{ game_csrf_token }}">
+        <label class="diplomacy-bulk-all"><input type="checkbox" data-bulk-select-all> Zaznacz wszystkie ({{ received_count }})</label>
+        <div class="diplomacy-bulk-buttons">
+          <button type="submit" value="accept" data-scope="selected" disabled>Akceptuj zaznaczone</button>
+          <button type="submit" value="reject" data-scope="selected" disabled>Odrzuć zaznaczone</button>
+          <button type="submit" value="accept" data-scope="all">Akceptuj wszystkie</button>
+          <button type="submit" value="reject" data-scope="all">Odrzuć wszystkie</button>
+        </div>
+        <p data-bulk-result role="status" hidden></p>
+      </form>
+      {% endif %}
       {% for proposal in diplomacy_proposals if proposal.outgoing == outgoing %}
       <article class="diplomacy-proposal-card" data-proposal-id="{{ proposal.id }}">
+        {% if not outgoing %}<label class="diplomacy-proposal-select"><input type="checkbox" form="diplomacy-bulk" name="ids" value="{{ proposal.id }}" data-bulk-item aria-label="Zaznacz propozycję: {{ proposal.country }} — {{ proposal.relation }}"> Zaznacz</label>{% endif %}
         <p><strong>{% if outgoing %}Oczekuje na odpowiedź od {{ proposal.country }}{% else %}{{ proposal.country }} oczekuje na Twoją odpowiedź{% endif %}</strong></p>
         <p>{% if proposal.kind == 'RELATION' %}Proponowana relacja{% else %}Propozycja{% endif %}: <strong>{{ proposal.relation }}</strong></p>
         {% if not outgoing %}

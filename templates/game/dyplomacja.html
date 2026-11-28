@@ -3,7 +3,7 @@
 {% block page_theme %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_room.css',v='20261025-1') }}">{% endblock %}
 {% block title %}Dyplomacja — {{ game_country.nazwa }}{% endblock %}
 {% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_proposals.css',v='20261106-1') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_proposals.css',v='20261128-bulk-1') }}">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_diplomacy.css', v='20261023-2') }}">
 {% if config.get('DIPLOMACY_NEWS_ENABLED') %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_news.css',v='20261106-3') }}">{% endif %}
@@ -87,9 +87,9 @@
 </dialog>
 <script type="application/json" id="diplomacy-map-config">{{ diplomacy_map | tojson }}</script>
 {% endblock %}
-{% block late_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_navy.css',v='20261113-dipl-2') }}">{% endblock %}
+{% block late_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_navy.css',v='20261128-bulk-1') }}">{% endblock %}
 {% block extra_js %}
-<script src="{{ url_for('static',filename='js/game_diplomacy_proposals.js',v='20261106-1') }}" defer></script>
+<script src="{{ url_for('static',filename='js/game_diplomacy_proposals.js',v='20261128-bulk-1') }}" defer></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="{{ url_for('static', filename='js/game_diplomacy.js', v='20261117-ceasefire-1') }}" defer></script>
 {% if config.get('DIPLOMACY_NEWS_ENABLED') %}<script src="{{ url_for('static',filename='js/game_diplomacy_news.js',v='20261116-1') }}" defer></script>{% endif %}

@@ -9,3 +9,17 @@
 .game-app.game-navy.game-civic .diplomacy-proposal-card button[value=accept] { background: #3d7051; color: #fff; border-color: #3d7051; }
 .game-app.game-navy.game-civic .diplomacy-proposal-card button[value=reject] { background: #f6e6e1; color: #85382c; border-color: #c8a49b; }
 .diplomacy-proposal-card [data-proposal-result] { flex-basis: 100%; }
+
+/* 28 Nov 2026: decyzja zbiorcza */
+.diplomacy-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; padding: 10px 12px; border: 1px solid #cad9c0; border-radius: 5px; background: #f5f8f2; }
+.diplomacy-bulk-all { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+.diplomacy-bulk-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.diplomacy-bulk button { min-height: 40px; padding: 7px 14px; }
+.diplomacy-bulk button:disabled { opacity: .5; cursor: not-allowed; }
+.diplomacy-bulk [data-bulk-result] { flex-basis: 100%; margin: 0; }
+.diplomacy-bulk input[type=checkbox], .diplomacy-proposal-select input { width: 18px; height: 18px; accent-color: #1E3A5F; }
+.diplomacy-proposal-select { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; cursor: pointer; }
+.diplomacy-proposal-card.is-selected { border-color: #1E3A5F; box-shadow: 0 0 0 2px #1e3a5f33; }
+.game-app.game-navy.game-civic .diplomacy-bulk button[value=accept] { background: #3d7051; color: #fff; border-color: #3d7051; }
+.game-app.game-navy.game-civic .diplomacy-bulk button[value=reject] { background: #f6e6e1; color: #85382c; border-color: #c8a49b; }
+@media (max-width: 640px) { .diplomacy-bulk-buttons { margin-left: 0; } .diplomacy-bulk-buttons button { flex: 1 1 45%; } }

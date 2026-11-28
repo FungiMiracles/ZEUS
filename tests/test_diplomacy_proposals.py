@@ -63,3 +63,38 @@ class DiplomacyProposalTests(FeatureTestCase):
         self.assertIn(f'data-proposal-id="{id}"',html)
         self.assertIn('Oczekuje na odpowiedź od Państwo 4',html)
         self.assertEqual(db.session.query(GameNotification).filter_by(user_id=1).count(),0)
+
+    def bulk(self,decision,scope='selected',ids=()):
+        data={'decision':decision,'scope':scope,'csrf_token':'token'}
+        return self.client.post('/game/dyplomacja/propozycje/decyzja-zbiorcza',data={**data,'ids':[str(id) for id in ids]})
+
+    def test_bulk_controls_shown_only_for_received(self):
+        self.offer(1,2)
+        html=self.client.get('/game/dyplomacja').text
+        self.assertNotIn('data-diplomacy-bulk-form',html)
+        incoming=self.offer(3,1)
+        html=self.client.get('/game/dyplomacja').text
+        self.assertIn('data-diplomacy-bulk-form',html);self.assertIn('Akceptuj wszystkie',html);self.assertIn('Odrzuć zaznaczone',html)
+        self.assertIn(f'name="ids" value="{incoming}"',html);self.assertEqual(html.count('data-bulk-item'),1)
+
+    def test_bulk_reject_selected_and_accept_all(self):
+        first=self.offer(2,1);second=self.offer(3,1);foreign=self.offer(2,3)
+        response=self.bulk('reject',ids=[first,foreign])
+        self.assertEqual(response.status_code,200);self.assertEqual(response.json['done'],1)
+        self.assertEqual(db.session.get(DiplomaticAction,first).status,'REJECTED')
+        for id in (second,foreign):self.assertEqual(db.session.get(DiplomaticAction,id).status,'PENDING')
+        self.assertEqual(self.bulk('accept',ids=[]).status_code,400)
+        self.assertEqual(self.bulk('maybe','all').status_code,400)
+        response=self.bulk('accept','all')
+        self.assertEqual(response.status_code,200);self.assertEqual(response.json['done'],1);self.assertIn('Zaakceptowano propozycje: 1.',response.json['message'])
+        self.assertEqual(db.session.get(DiplomaticAction,second).status,'ACCEPTED');self.assertEqual(db.session.get(DiplomaticAction,foreign).status,'PENDING')
+        self.assertEqual(self.bulk('reject','all').status_code,409)
+
+    def test_bulk_expired_proposal_does_not_block_others(self):
+        first=self.offer(2,1);second=self.offer(3,1)
+        stale=db.session.get(DiplomaticAction,first);stale.expected_relation_id=999;db.session.commit()
+        response=self.bulk('accept','all')
+        self.assertEqual(response.status_code,200);self.assertEqual((response.json['done'],response.json['expired']),(1,1))
+        self.assertEqual(db.session.get(DiplomaticAction,first).status,'EXPIRED');self.assertEqual(db.session.get(DiplomaticAction,second).status,'ACCEPTED')
+        self.assertEqual(self.client.post('/game/dyplomacja/propozycje/decyzja-zbiorcza',data={'decision':'accept','scope':'all'}).status_code,400)
+
