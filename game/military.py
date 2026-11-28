@@ -155,7 +155,7 @@ def landing_config(country_id):
     icon=lambda name:url_for('static',filename='icons/'+name)
     return {'available':naval_landing.has_technology(db.session,country_id),'icon':icon('DESANT.svg'),
             'fleetUrl':url_for('game_military.landing_fleet',base_id=0),'unitCosts':{unit:str(cost) for unit,cost in __import__('game.land_war',fromlist=['UNIT_COST']).UNIT_COST.items()},
-            'icons':{'soldiers':icon('CZŁOWIEK.svg'),'tanks':icon('CZOŁG.svg'),'armored':icon('WÓZ OPANCERZONY.svg'),'warship':icon('OKRĘT WOJENNY.svg'),'speed':icon('gps.svg'),'time':icon('CZAS.svg')}}
+            'icons':{'soldiers':icon('CZŁOWIEK.svg'),'tanks':icon('CZOŁG.svg'),'armored':icon('WÓZ OPANCERZONY.svg'),'warship':icon('OKRĘT WOJENNY.svg'),'speed':icon('gps.svg'),'time':icon('CZAS.svg'),'rename':icon('ZMIEŃ NAZWĘ.svg')}}
 
 
 @military_bp.get('/obrona-panstwa/desant/<int:base_id>')

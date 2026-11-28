@@ -720,7 +720,8 @@
                 const head=make('div',null,'landing-vessel-head');const img=image(icons.warship,'');img.width=34;img.height=34;
                 const title=make('strong',vessel.name,'landing-vessel-name');
                 // 28 Nov 2026: zmiana nazwy okrętu na karcie (pole w miejscu nazwy; Enter zapisuje, Escape anuluje)
-                const rename=make('button','Zmień nazwę','landing-rename');rename.type='button';rename.setAttribute('aria-label',`Zmień nazwę okrętu ${vessel.name}`);
+                const rename=make('button',null,'landing-rename landing-rename-icon');rename.type='button';rename.title='Zmień nazwę okrętu';rename.setAttribute('aria-label',`Zmień nazwę okrętu ${vessel.name}`);
+                const pencil=image(icons.rename,'');pencil.width=18;pencil.height=18;rename.append(pencil);
                 rename.onclick=event=>{event.preventDefault();
                     const field=make('input');field.type='text';field.maxLength=120;field.value=vessel.name;field.className='landing-name-input';field.setAttribute('aria-label','Nowa nazwa okrętu');
                     const save=make('button','Zapisz','landing-name-save');save.type='button';const cancel=make('button','Anuluj','landing-rename');cancel.type='button';
