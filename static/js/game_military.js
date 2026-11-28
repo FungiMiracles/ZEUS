@@ -796,10 +796,19 @@
         button(vessel.kind==='carriers'?'Zmień nazwę lotniskowca':'Zmień nazwę okrętu',()=>renameVessel(vessel),parent);
         button('Wskaż nowy kierunek',()=>{cancelLocation();redirecting=vessel;map.getContainer().classList.add('military-locating');
             document.getElementById('military-location-status').textContent=`${vesselName(vessel)}: wskaż nowy punkt na wodzie. Trasa ominie lądy.`;document.getElementById('military-location-cancel').hidden=false;},parent);
-        button('Powrót do bazy',()=>{refreshState().catch(()=>{}).then(()=>modal('Wybierz bazę morską',()=>choose('Baza docelowa','base_id',config.bases.filter(b=>b.kind==='naval'&&b.position&&b.health>0).map(b=>[b.id,baseName(b)])),data=>post({action:'return_vessel',vessel_id:vessel.id,base_id:Number(data.get('base_id'))})));},parent);
-        // 28 Nov 2026: okręt z desantem na pokładzie albo w przymusowym powrocie (koniec czasu na morzu) nie zmienia kursu
-        const locked=vessel.forcedReturn?'Okręt wraca do bazy po upływie czasu na morzu — kursu nie można zmienić.':vessel.cargo?'Okręt przewozi desant — kurs można zmienić po zejściu wojsk na ląd.':'';
-        if(locked)for(const node of parent.querySelectorAll('button')){if(/^(Wskaż nowy kierunek|Powrót do bazy)/.test(node.textContent.trim())){node.disabled=true;node.title=locked;}}
+        button('Powrót do bazy',()=>{refreshState().catch(()=>{}).then(()=>modal('Wybierz bazę morską',()=>{
+            // 28 Nov 2026: domyślnie baza, z której okręt wypłynął (gdy nadal jest sprawna); desant na pokładzie zostaje odwołany
+            const current=(config.vessels||[]).find(v=>v.id===vessel.id)||vessel;
+            const select=choose('Baza docelowa','base_id',config.bases.filter(b=>b.kind==='naval'&&b.position&&b.health>0).map(b=>[b.id,baseName(b)+(b.id===current.baseId?' (macierzysta)':'')]));
+            if(current.baseId!=null&&[...select.options].some(o=>Number(o.value)===current.baseId))select.value=String(current.baseId);
+            if(current.cargo)fields.append(make('p',`Desant zostanie odwołany: wojska (${current.cargo.soldiers} żołnierzy, ${current.cargo.tanks} czołgów, ${current.cargo.armored} wozów) wrócą z okrętem i zejdą w porcie — żołnierze do garnizonu bazy, sprzęt do wolnych zasobów państwa.`));
+        },data=>post({action:'return_vessel',vessel_id:vessel.id,base_id:Number(data.get('base_id'))})));},parent);
+        // 28 Nov 2026: okręt w przymusowym powrocie nie zmienia kursu; z desantem na pokładzie — tylko powrót do bazy
+        const locked=vessel.forcedReturn?'Okręt wraca do bazy po upływie czasu na morzu — kursu nie można zmienić.':'';
+        const noCourse=locked||(vessel.cargo&&vessel.status!=='returning'?'Okręt przewozi desant — nowy kierunek można wskazać po zejściu wojsk na ląd. Możesz odwołać desant poleceniem „Powrót do bazy”.':vessel.cargo?'Okręt wraca z odwołanym desantem.':'');
+        for(const node of parent.querySelectorAll('button')){const label=node.textContent.trim();
+            if(locked&&/^Powrót do bazy/.test(label)){node.disabled=true;node.title=locked;}
+            if(noCourse&&/^Wskaż nowy kierunek/.test(label)){node.disabled=true;node.title=noCourse;}}
         if(vessel.kind==='carriers')return;   // z lotniskowca: „Bombarduj z powietrza” przy celu
         const launch=button('Wystrzel rakiety',()=>{selectedVessel=vessel;if(config.mode==='defense'){sessionStorage.setItem('military-vessel',vessel.id);location.href=config.warUrl;}else{document.getElementById('military-feedback').textContent=`Wybrano okręt #${vessel.id}. Kliknij miasto lub region celu, następnie „Zaatakuj z okrętu”.`;if(selected)showRegion(selected,selectedCity,selectedTarget);}},parent,config.attackIcons?.naval);
         launch.disabled=vessel.status==='returning'||!config.enemyIds.length;

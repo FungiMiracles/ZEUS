@@ -58,6 +58,7 @@ def settle_vessels(session,now,country_id):
                 destination.garrison={**destination.garrison,vessel.kind:destination.garrison.get(vessel.kind,0)+1}
                 vessel.base_id=destination.id;vessel.region_id=destination.region_id
             vessel.status='docked'
+            naval_landing.unload(session,vessel,destination,vessel.arrives_at)   # 28 Nov 2026: odwołany desant schodzi w porcie
             if vessel.forced_return:
                 naval_landing.notify(session,vessel.panstwo_id,f'{naval_landing.vessel_name(vessel)} wrócił do bazy {destination.name or "#"+str(destination.id)} po upływie czasu na morzu.')
             vessel.forced_return=False;vessel.sea_until=None
@@ -165,7 +166,8 @@ def change_vessel(session,country_id,action,data,now):
         vessel.return_base_id=None;vessel.status='sailing'
     elif action=='return_vessel':
         vessel=attack_vessel(session,country_id,data.get('vessel_id'),now,allow_returning=True)
-        require_free_course(session,vessel)
+        require_free_course(session,vessel,returning=True)
+        vessel.landing_x=vessel.landing_y=None   # 28 Nov 2026: desant na pokładzie odwołany — zejdzie w porcie
         base=session.scalar(select(MilitaryBase).where(MilitaryBase.id==natural(data.get('base_id'),'Baza docelowa',1),MilitaryBase.panstwo_id==country_id,MilitaryBase.kind=='naval').with_for_update())
         if base is None or base.map_x is None or base.health<=0:raise FinanceError('Wybierz własną, sprawną bazę morską na mapie.')
         if vessel.kind!='carriers' and base.id!=vessel.base_id and base.garrison.get(vessel.kind,0)+returning_reservations(session,base.id,vessel.kind)>=capacities(base)[vessel.kind]:
@@ -183,11 +185,12 @@ def change_vessel(session,country_id,action,data,now):
     session.flush()
 
 
-def require_free_course(session,vessel):
-    """28 Nov 2026: okręt w przymusowym powrocie (koniec czasu na morzu) albo z desantem na pokładzie nie zmienia kursu."""
+def require_free_course(session,vessel,returning=False):
+    """28 Nov 2026: okręt w przymusowym powrocie (koniec czasu na morzu) nie zmienia kursu; okręt z desantem na pokładzie może
+    tylko wrócić do bazy (desant zostaje odwołany i schodzi w porcie), bez wskazywania nowego kierunku."""
     if vessel.forced_return:raise FinanceError('Okręt wraca do bazy po upływie czasu na morzu — nie można zmienić jego kursu.')
     from game.naval_landing import embarked
-    if embarked(session,vessel.id):raise FinanceError('Okręt przewozi desant — kurs można zmienić dopiero po zejściu wojsk na ląd.')
+    if not returning and embarked(session,vessel.id):raise FinanceError('Okręt przewozi desant — może wrócić do bazy albo zmienić kurs dopiero po zejściu wojsk na ląd.')
 
 
 def attack_vessel(session,country_id,vessel_id,now,allow_returning=False):
@@ -208,7 +211,7 @@ def _busy_carrier(vessel,now):
 def vessel_data(vessel,now):
     from sqlalchemy.orm import object_session
     from game import naval_landing
-    cargo=naval_landing.cargo_of(object_session(vessel),vessel.id) if vessel.kind=='warships' and vessel.landing_x is not None else None
+    cargo=naval_landing.cargo_of(object_session(vessel),vessel.id) if vessel.kind=='warships' and vessel.status in ('sailing','stationed','returning') else None
     return {'level':naval_landing.level_of(vessel),'speed':naval_landing.vessel_speed(vessel),'forcedReturn':bool(vessel.forced_return),
         'seaUntil':vessel.sea_until.isoformat()+'Z' if vessel.sea_until else None,'cargo':cargo,'landing':[vessel.landing_x,vessel.landing_y] if vessel.landing_x is not None else None,
         'id':vessel.id,'name':vessel.name,'health':vessel.health,'countryId':vessel.panstwo_id,'baseId':vessel.base_id,'regionId':str(vessel.region_id) if vessel.region_id else None,'kind':vessel.kind,'status':vessel.status,

@@ -346,11 +346,43 @@ def sink_cargo(session, vessel, moment):
     return army
 
 
+def unload(session, vessel, base, moment):
+    """28 Nov 2026: okręt odwołany z desantem na pokładzie zawinął do bazy — żołnierze wracają do garnizonu tej bazy (znów jako
+    wojska morskie, do pojemności bazy; nadmiar — do wolnych zasobów), czołgi i wozy opancerzone do wolnych zasobów państwa."""
+    from game.land_war import army_units, units_text
+    from game.military_service import capacities
+    from game.governance import army_for_country
+    army = session.scalar(select(LandArmy).where(LandArmy.vessel_id == vessel.id, LandArmy.status == 'EMBARKED').with_for_update())
+    if army is None:
+        return None
+    units = army_units(army)
+    back = 0
+    if base is not None and base.kind == 'naval' and base.panstwo_id == army.panstwo_id:
+        room = max(0, capacities(base).get('soldiers', 0) - int((base.garrison or {}).get('soldiers') or 0))
+        back = min(units['soldiers'], room)
+        if back:
+            base.garrison = {**(base.garrison or {}), 'soldiers': int(base.garrison.get('soldiers') or 0) + back}
+            row = army_for_country(session, army.panstwo_id, lock=True)
+            if row is not None:
+                row.wojska_ladowe_ilosc = max(0, int(row.wojska_ladowe_ilosc or 0) - back)
+                row.wojska_morskie_ilosc = int(row.wojska_morskie_ilosc or 0) + back
+    for unit in CARGO:
+        setattr(army, unit, 0)
+    army.status, army.resolved_at = 'WITHDRAWN', moment
+    army.battle = {'result': 'RECALLED', 'units': units, 'toGarrison': back}
+    rest = units['soldiers'] - back
+    notify(session, army.panstwo_id, f'{vessel_name(vessel)} wrócił z odwołanym desantem ({units_text(units)}). '
+                                     + (f'Żołnierze ({back}) wrócili do garnizonu bazy {base.name or "#" + str(base.id)}' if back else 'Żołnierze wrócili do wolnych zasobów')
+                                     + (f', pozostali ({rest}) — do wolnych zasobów' if back and rest else '') + '; sprzęt — do wolnych zasobów państwa.')
+    return army
+
+
 def embarked(session, vessel_id):
     return session.scalar(select(LandArmy.id).where(LandArmy.vessel_id == vessel_id, LandArmy.status == 'EMBARKED')) is not None
 
 
 def cargo_of(session, vessel_id):
+    """Ładunek desantu na pokładzie (także w drodze powrotnej po odwołaniu) albo None."""
     army = session.scalar(select(LandArmy).where(LandArmy.vessel_id == vessel_id, LandArmy.status == 'EMBARKED'))
     return {unit: int(getattr(army, unit) or 0) for unit in CARGO} if army is not None else None
 
@@ -427,13 +459,8 @@ def begin_return(session, vessel, now):
     if destination is None:
         _sink(session, vessel, now, 'upłynął czas na morzu, a żadna baza morska nie ma wolnego miejsca.')
         return None
-    if embarked(session, vessel.id):
-        # Desant nie zdążył zejść na ląd przed końcem czasu na morzu — wojska wracają do wolnych zasobów.
-        army = session.scalar(select(LandArmy).where(LandArmy.vessel_id == vessel.id, LandArmy.status == 'EMBARKED').with_for_update())
-        army.status, army.resolved_at, army.battle = 'WITHDRAWN', now, {'result': 'RECALLED'}
-        for unit in CARGO:
-            setattr(army, unit, 0)
-        vessel.landing_x = vessel.landing_y = None
+    # Desant, który nie zdążył zejść na ląd, wraca z okrętem i schodzi w porcie (unload).
+    vessel.landing_x = vessel.landing_y = None
     km = calibration(session).km_per_unit
     target = _navy_router(MAP_PATH.stat().st_mtime_ns, km).offshore([destination.map_x, destination.map_y])
     route = navigation_route(session, position, target)

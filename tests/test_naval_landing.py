@@ -146,6 +146,27 @@ class LandingTests(LandingFixture):
         self.assertEqual((army.status, army.starts_at, army.arrives_at, army.speed_kmh), ('MARCHING', landed, landed + timedelta(hours=100 / 80), 80))
         self.assertTrue(db.session.scalar(select(GameNotification).where(GameNotification.system_text.like('Desant:%'))))
 
+    def test_return_with_troops_on_board_unloads_in_port(self):
+        vessel = self.fleet()[0]
+        patches = self.world()
+        for item in patches: item.start()
+        try:
+            self.launch(vessel.id)
+            with patch('game.military_service.game_now', return_value=NOW + timedelta(hours=1)):
+                self.change('return_vessel', vessel_id=vessel.id, base_id=self.port.id)   # desant odwołany przed zejściem na ląd
+            returning = db.session.get(MilitaryVessel, vessel.id)
+            self.assertEqual((returning.status, returning.landing_x), ('returning', None))
+            self.assertEqual(db.session.scalar(select(LandArmy.status)), 'EMBARKED')         # wojska nadal na pokładzie
+            settle_vessels(db.session, NOW + timedelta(hours=5), 1); db.session.commit()
+        finally:
+            for item in patches: item.stop()
+        army = db.session.scalar(select(LandArmy)); vessel = db.session.get(MilitaryVessel, vessel.id)
+        self.assertEqual((vessel.status, army.status, army.soldiers, army.battle['toGarrison']), ('docked', 'WITHDRAWN', 0, 1000))
+        self.assertEqual(db.session.get(MilitaryBase, self.port.id).garrison['soldiers'], 5000)
+        row = db.session.scalar(select(Wojsko).where(Wojsko.panstwo_id == 1))
+        self.assertEqual((row.wojska_morskie_ilosc, row.wojska_ladowe_ilosc), (20000, 100000))       # żołnierze znów w wojskach morskich
+        self.assertEqual(naval_landing.free_equipment(db.session, 1)['tanks'], 500 - db.session.get(MilitaryBase, self.port.id).garrison.get('tanks', 0))
+
     def test_sinking_with_troops_on_board_loses_cargo(self):
         vessel = self.fleet()[0]
         patches = self.world()
