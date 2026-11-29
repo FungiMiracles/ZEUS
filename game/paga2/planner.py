@@ -19,7 +19,24 @@ from game.paga2.models import Paga2Plan,utc_now
 
 from game.research_service import POINT_PRICE   # cena punktu rozwoju — jedno źródło prawdy (13 Nov 2026: 150 mln ROI)
 MINE_COSTS={code:values[2][0]*1000000000 for code,values in MINE_RULES.items()}
-ABANDON_AFTER=720              # przebiegów bez postępu (~30 dni przy cyklu co godzinę, ponad półrocze gry), po których plan jest porzucany
+# 29 Nov 2026: plan bez postępu jest porzucany po ABANDON_AFTER_DAYS dniach gry (wcześniej po stałych 720 przebiegach, co przy
+# cyklu co 2 h gry dawało ok. 60 dni). Liczba przebiegów wynika z interwału administratora: cykl trwa interval × 12 minut gry
+# niezależnie od tempa zegara (engine.paga2_scheduler.cycle_minutes). Czekanie na trwający rozwój technologii jest postępem
+# (licznik się zeruje) — wcześniej cele z badaniami trwającymi 124–182 dni (okręt, okręt podwodny, lotniskowiec) nie miały szans.
+ABANDON_AFTER_DAYS=180
+ABANDON_AFTER=720              # wartość zapasowa (brak konfiguracji PAGA2)
+
+
+def abandon_after(interval_minutes=None):
+    """Liczba przebiegów bez postępu odpowiadająca ABANDON_AFTER_DAYS dniom gry przy danym interwale administratora."""
+    from engine.paga2_scheduler import BASE_SPEED
+    if not interval_minutes or interval_minutes<=0:return ABANDON_AFTER
+    return max(1,math.ceil(ABANDON_AFTER_DAYS*24*60/(float(interval_minutes)*BASE_SPEED)))
+
+
+def researching(evaluation):
+    """Etap „technologia w trakcie rozwoju” — punkty zainwestowane, gra liczy czas rozwoju."""
+    return any(s['kind']=='research' and s['status']=='blocked' for s in evaluation.steps)
 RESOURCE_LABELS={'wegiel_kamienny':'węgiel kamienny','ropa_naftowa':'ropa naftowa','zloto':'złoto','srebro':'srebro','kamien':'kamień','natsyt':'natsyt',
                  'kerbit':'kerbit','cemium':'cemium','zelazo':'żelazo','uran':'uran'}
 
@@ -300,6 +317,9 @@ def propose(ctx):
         plans=[row for row in session.scalars(select(Paga2Plan).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status=='ACTIVE').order_by(Paga2Plan.id).with_for_update())
                if row.goal.partition(':')[0] in PLANNER_KINDS]
         now=utc_now()
+        from game.paga2.models import Paga2Control
+        control=session.get(Paga2Control,1)
+        limit=abandon_after(control.interval_minutes if control is not None else None)
         for row in plans:
             if row.priority and row.priority not in ctx.priorities:
                 row.status='ABANDONED';row.reason='Priorytet, któremu służył plan, nie należy już do priorytetów państwa.';row.finished_at=now;continue
@@ -308,11 +328,12 @@ def propose(ctx):
             if evaluation.impossible:row.status='IMPOSSIBLE';row.reason=evaluation.impossible;row.finished_at=now;continue
             if evaluation.done():row.status='DONE';row.reason='Cel osiągnięty.';row.finished_at=now;continue
             item=evaluation.next()
-            row.idle_cycles+=1  # zerowane po wykonaniu etapu (execute)
+            if researching(evaluation):row.idle_cycles=0   # 29 Nov 2026: trwa rozwój technologii — plan postępuje
+            else:row.idle_cycles+=1  # zerowane po wykonaniu etapu (execute)
             if item is None:
                 row.reason='Oczekiwanie: '+'; '.join(s['reason'] or s['label'] for s in evaluation.steps if s['status']=='blocked')[:500]
             else:options.append(step_option(ctx,row,item,row.priority))
-            if row.idle_cycles>ABANDON_AFTER:row.status='ABANDONED';row.reason=f'Brak postępu przez {ABANDON_AFTER} przebiegów.';row.finished_at=now
+            if row.idle_cycles>limit:row.status='ABANDONED';row.reason=f'Brak postępu przez {row.idle_cycles - 1} przebiegów (ok. {ABANDON_AFTER_DAYS} dni gry).';row.finished_at=now
         active=[row for row in plans if row.status=='ACTIVE']
         goals={row.goal for row in active}
         if len(active)<max_plans(ctx):

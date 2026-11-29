@@ -245,6 +245,21 @@ class PlannerEngineTests(Paga2Fixture,unittest.TestCase):
         row=db.session.scalar(select(Paga2Plan).where(Paga2Plan.goal=='tech:method').execution_options(populate_existing=True))
         self.assertEqual(row.status,'ABANDONED');self.assertIn('Brak postępu',row.reason)
 
+    def test_plan_waiting_for_research_is_not_abandoned(self):
+        # 29 Nov 2026: trwający rozwój technologii to postęp — licznik bezczynności się zeruje (78 planów porzuconych na UAT).
+        self.holdings=FakeHoldings();self.holdings.researching=lambda node:node=='method'
+        with patch('game.paga2.engine.Context.sector_start',lambda ctx,s:0),patch('game.paga2.engine.Context.available',lambda ctx,s:0):
+            db.session.add(Paga2Plan(country_id=1,goal='tech:method',priority='offensive_army',status='ACTIVE',steps=[],idle_cycles=planner.ABANDON_AFTER*10));db.session.commit()
+            self.cycle()
+        row=db.session.scalar(select(Paga2Plan).where(Paga2Plan.goal=='tech:method').execution_options(populate_existing=True))
+        self.assertEqual((row.status,row.idle_cycles),('ACTIVE',0))
+
+    def test_abandon_limit_follows_game_time(self):
+        # cykl = interwał × 12 minut gry: 10 min → co 2 h gry → 180 dni = 2160 przebiegów; 60 min → 360
+        self.assertEqual(planner.abandon_after(10),2160)
+        self.assertEqual(planner.abandon_after(60),360)
+        self.assertEqual(planner.abandon_after(None),planner.ABANDON_AFTER)
+
     def test_number_of_active_plans_is_limited_by_ambition(self):
         profile=db.session.get(Paga2Profile,1);profile.traits={**profile.traits,'ambition':0};db.session.commit()
         db.session.add(Paga2Plan(country_id=1,goal='tech:radar',priority='offensive_army',status='ACTIVE',steps=[]));db.session.commit()

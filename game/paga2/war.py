@@ -891,11 +891,20 @@ def propose(ctx):
     options+=plan_start_options(ctx,forces)
     options+=declare_options(ctx,forces,screen)
     options+=withdraw_options(ctx,forces,screen)
+    # 29 Nov 2026: aktywna obrona lądowa (przechwycenie, obrona miast, powrót oddziałów, anulowanie przemarszu) — jak gracz
+    from game.paga2 import land_defense
+    try:
+        options+=land_defense.withdraw_options(ctx,screen,enemies)
+        options+=land_defense.cancel_options(ctx,screen,enemies)
+    except Exception as error:ctx.errors.append(f'obrona lądowa: {type(error).__name__}: {error}'[:300])
     if not enemies and not recapture:
         try:options+=naval_options(ctx,forces,[],enemies)
         except Exception:pass
         return options
     config=war_config(ctx)
+    if enemies:
+        try:options+=land_defense.defense_options(ctx,forces,screen,config,enemies)
+        except Exception as error:ctx.errors.append(f'obrona lądowa: {type(error).__name__}: {error}'[:300])
     if enemies:
         try:options+=naval_options(ctx,forces,enemy_targets(ctx,screen,config,enemies),enemies)
         except Exception:pass
@@ -920,6 +929,8 @@ def execute(ctx,option):
     if option.action=='WAR_PLAN_START':
         plan=war_plans.create(ctx,option.target,kind='OFFENSIVE',reason=option.payload['reason'],goal=option.payload['goal'],stage='INTELLIGENCE')
         return {'status':200,'war_plan_id':plan} if plan else {'status':409,'error':'Plan wojenny wobec tego państwa już istnieje.'}
+    from game.paga2 import land_defense
+    if option.action in land_defense.ACTIONS:return land_defense.execute(ctx,option,rid(ctx,option))
     if option.action=='WAR_PREPARE':
         from game.paga2.models import Paga2Plan
         with Session(db.engine) as session,session.begin():
