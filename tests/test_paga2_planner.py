@@ -14,14 +14,15 @@ from test_paga2_foundation import Paga2Fixture
 class FakeHoldings:
     def __init__(self,nodes=None,points=0,factories=(),mines=(),plants=(),stock=None,deposits=None,coastal=(1,),regions=(1,2),energy=(0.0,0.0)):
         self.nodes={k:TECHNOLOGIES[k]['cost'] if v is True else v for k,v in (nodes or {}).items()};self.points=points
-        self.factories=[{'kind':k,'health':100,'region':1,'x':0,'y':0} for k in factories]
+        self.factories=[{'kind':k,'health':100,'region':1,'x':0,'y':0,'level':1} if isinstance(k,str) else {'kind':k[0],'level':k[1],'health':k[2] if len(k)>2 else 100,'region':1,'x':0,'y':0} for k in factories]
         self.mines=[{'resource':r,'ready':True,'region':1,'x':0,'y':0} for r in mines]
         self.plants=[{'kind':k,'health':3,'region':1,'x':0,'y':0} for k in plants]
         self.stock=stock or {};self.deposits=deposits or {};self.energy={'production':energy[0],'demand':energy[1]}
         self.regions=[{'id':r,'coastal':r in coastal} for r in regions];self.objects=[]
     def developed(self,node):return int(self.nodes.get(node,0))>=TECHNOLOGIES[node]['cost']
     def missing_points(self,node):return max(0,TECHNOLOGIES[node]['cost']-int(self.nodes.get(node,0)))
-    def has_factory(self,kind):return any(f['kind']==kind for f in self.factories)
+    def has_factory(self,kind,level=None):return any(f['kind']==kind and f['health']>0 and (level is None or f.get('level',1)==level) for f in self.factories)
+    def destroyed_factories(self):return {(f['kind'],f.get('level',1)) for f in self.factories if f['health']<=0}
     def has_mine(self,resource):return any(m['resource']==resource for m in self.mines)
     def mine_ready(self,resource):return self.has_mine(resource)
     def has_plant(self,kind):return any(p['kind']==kind for p in self.plants)
@@ -77,6 +78,40 @@ class DecompositionTests(unittest.TestCase):
         plan=planner.Plan();plan.points={'left':0}
         planner.energy(plan,5,FakeHoldings(energy=(0,0)),'y')
         self.assertEqual(next(s for s in plan.steps if s['kind']=='build_power')['params']['kind'],'wind')
+
+    def test_plant_chosen_by_cost_of_covering_deficit(self):
+        # 29 Nov 2026: najniższy koszt pokrycia braku (budowa + brakujące technologie + paliwo na rok), nie tylko „złoże węgla i brak > 24”
+        base={'method':True,'energy_industry':True,'power_coal':True,'power_wind':True,'power_solar':True,'mining_industry':True,'mine_coal':True}
+        coal=FakeHoldings(nodes=base,deposits={'wegiel_kamienny':[1]})
+        self.assertEqual(planner.cheapest_plant(20,coal),'coal')        # 1 węglowa 2,3 mld < 3 wiatrowe 3,6 mld (wcześniej: słoneczna)
+        self.assertEqual(planner.cheapest_plant(5,coal),'wind')         # 1 wiatrowa 1,2 mld < węglowa 2,3 mld
+        no_fuel=FakeHoldings(nodes=base)
+        self.assertNotIn('coal',planner.plant_costs(20,no_fuel))        # bez złoża i zapasu paliwa — tylko OZE
+        self.assertEqual(planner.cheapest_plant(20,no_fuel),'solar')    # 3 słoneczne 4,5 mld < 4 wiatrowe 4,8 mld
+        nuclear=FakeHoldings(nodes={**base,'power_nuclear':True},deposits={'wegiel_kamienny':[1],'uran':[1]})
+        costs=planner.plant_costs(950,nuclear)
+        self.assertEqual(costs['coal'][1],10);self.assertGreater(costs['coal'][0],10*2_300_000_000)   # paliwo wliczone
+        self.assertEqual(planner.cheapest_plant(950,nuclear),'coal')     # 10 węglowych + węgiel (43 mld) < atomowa + uran (45,7 mld)
+        uranium=FakeHoldings(nodes={**base,'power_nuclear':True},deposits={'uran':[1]})
+        self.assertEqual(planner.cheapest_plant(950,uranium),'nuclear')  # bez węgla: atomowa zamiast 119 słonecznych
+        # brakujące technologie podnoszą koszt
+        self.assertGreater(planner.plant_costs(5,FakeHoldings(nodes={'method':True,'energy_industry':True,'power_solar':True}))['wind'][0],1_200_000_000)
+
+    def test_factory_level_goal_and_shipyard(self):
+        # 29 Nov 2026: fabryka poziomu 2–3 = budowa od razu na tym poziomie (inny produkt); fabryka poziomu 1 nie spełnia celu poziomu 2
+        h=FakeHoldings(nodes={'method':True,'arms_industry':True,'short_missiles':True},factories=['missiles'],energy=(1000,0),stock={'zelazo':99,'ropa_naftowa':99,'chip_kerbit':9})
+        plan=planner.decompose('factory:missiles:2',h)
+        build=plan.steps[-1]
+        self.assertEqual((build['key'],build['params']['level']),('factory:missiles:2',2))
+        self.assertIn('średniego',build['label']);self.assertEqual(build['cost'],16_000_000_000)
+        self.assertIn('invest:medium_missiles',[s['key'] for s in plan.steps])
+        self.assertTrue(planner.decompose('factory:missiles',h).done())
+        h.factories.append({'kind':'missiles','level':2,'health':100,'region':1,'x':0,'y':0})
+        self.assertTrue(planner.decompose('factory:missiles:2',h).done())
+        self.assertIn('poziomu 4',planner.decompose('factory:missiles:4',h).impossible)
+        self.assertIn('factory:shipyard',planner.PRIORITY_GOALS['offensive_army']);self.assertIn('factory:shipyard',planner.PRIORITY_GOALS['conquest'])
+        self.assertIn('okręty podwodne',planner.goal_label('factory:shipyard:2'))
+        self.assertIsNotNone(planner.decompose('factory:shipyard',FakeHoldings(coastal=())).impossible)
 
     def test_no_new_plants_while_existing_ones_lack_fuel(self):
         h=FakeHoldings(nodes={'method':True,'energy_industry':True,'power_coal':True,'mining_industry':True,'mine_coal':True},deposits={'wegiel_kamienny':[1]},energy=(0,1000),mines=['wegiel_kamienny'])
@@ -260,6 +295,43 @@ class PlannerEngineTests(Paga2Fixture,unittest.TestCase):
         self.assertEqual(planner.abandon_after(10),2160)
         self.assertEqual(planner.abandon_after(60),360)
         self.assertEqual(planner.abandon_after(None),planner.ABANDON_AFTER)
+
+    def test_closed_goal_returns_when_state_changes(self):
+        # 29 Nov 2026: cel zamknięty (DONE / IMPOSSIBLE) nie jest wykluczany na zawsze — zniszczona fabryka wraca do kolejki celów,
+        # a cel niemożliwy przez okupację złóż wraca po ich odzyskaniu; cel nadal osiągnięty nie jest proponowany.
+        db.session.add_all([Paga2Plan(country_id=1,goal='factory:tanks',priority='offensive_army',status='DONE',steps=[]),
+                            Paga2Plan(country_id=1,goal='mine:zloto',priority='trade',status='IMPOSSIBLE',steps=[])]);db.session.commit()
+        self.holdings=FakeHoldings(nodes={'method':True,'mining_industry':True,'mine_surface':True},deposits={'zloto':[1]})
+        starts={o['payload']['goal'] for o in self.cycle().options if o['action']=='PLAN_START'}
+        self.assertIn('factory:tanks',starts)
+        profile=db.session.get(Paga2Profile,1);profile.priorities=['trade'];db.session.commit()
+        db.session.query(Paga2Plan).filter(Paga2Plan.status=='ACTIVE').delete();db.session.commit()
+        starts={o['payload']['goal'] for o in self.cycle().options if o['action']=='PLAN_START'}
+        self.assertIn('mine:zloto',starts)
+        profile.priorities=['offensive_army','trade'];db.session.commit()
+        db.session.query(Paga2Plan).filter(Paga2Plan.status=='ACTIVE').delete();db.session.commit()
+        self.holdings=FakeHoldings(factories=('tanks',),mines=('zloto',))
+        starts={o['payload']['goal'] for o in self.cycle().options if o['action']=='PLAN_START'}
+        self.assertNotIn('factory:tanks',starts);self.assertNotIn('mine:zloto',starts)
+
+    def test_destroyed_factory_is_rebuilt(self):
+        # 29 Nov 2026: odbudowa — fabryka zniszczona albo zlikwidowana po zniszczeniu (cel DONE bez fabryki) wraca do kolejki z premią
+        self.holdings=FakeHoldings(factories=[('chips',1,0)])
+        decision=self.cycle()
+        rebuild=next(o for o in decision.options if o['action']=='PLAN_START' and o['payload']['goal']=='factory:chips')
+        self.assertTrue(rebuild['label'].startswith('Odbudowa'))
+        db.session.query(Paga2Plan).delete()
+        db.session.add(Paga2Plan(country_id=1,goal='factory:missiles:2',priority='offensive_army',status='DONE',steps=[]));db.session.commit()
+        self.holdings=FakeHoldings()
+        goals={o['payload']['goal']:o for o in self.cycle().options if o['action']=='PLAN_START'}
+        self.assertIn('factory:missiles:2',goals);self.assertTrue(goals['factory:missiles:2']['label'].startswith('Odbudowa'))
+
+    def test_build_step_sends_factory_level(self):
+        self.holdings=FakeHoldings(nodes={'method':True,'arms_industry':True,'short_missiles':True,'medium_missiles':True},energy=(1000,0),stock={'zelazo':99,'ropa_naftowa':99,'chip_kerbit':9})
+        db.session.add(Paga2Plan(country_id=1,goal='factory:missiles:2',priority='offensive_army',status='ACTIVE',steps=[]));db.session.commit()
+        self.cycle()
+        path,body=next(c for c in self.calls if c[0]=='/game/infrastruktura/obiekty/zmien')
+        self.assertEqual((body['kind'],body['level'],body['category']),('missiles',2,'factory'))
 
     def test_number_of_active_plans_is_limited_by_ambition(self):
         profile=db.session.get(Paga2Profile,1);profile.traits={**profile.traits,'ambition':0};db.session.commit()

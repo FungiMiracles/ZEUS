@@ -42,12 +42,14 @@ RESOURCE_LABELS={'wegiel_kamienny':'węgiel kamienny','ropa_naftowa':'ropa nafto
 
 # Cele służące priorytetom strategicznym (kolejność = preferencja w obrębie priorytetu).
 PRIORITY_GOALS={
-    'offensive_army':['factory:tanks','factory:missiles','factory:armored','factory:drones','factory:fighters','factory:nuclear_missiles','factory:satellites','tech:naval_landing'],
+    # 29 Nov 2026: fabryki poziomu 2–3 (inny produkt na każdym poziomie) i stocznia (okręty → desant, okręty podwodne)
+    'offensive_army':['factory:tanks','factory:missiles','factory:armored','factory:drones','factory:fighters','factory:shipyard','factory:missiles:2',
+                      'factory:nuclear_missiles','factory:satellites','tech:naval_landing','factory:shipyard:2','factory:missiles:3','factory:shipyard:3'],
     # 26 Nov 2026: satelity szpiegowskie (technologia → fabryka satelitów; zamówienia, start i misje — game.paga2.satellites)
     'intelligence':['factory:satellites','tech:radar'],
-    'conquest':['factory:tanks','factory:armored','factory:missiles','tech:naval_landing'],   # 28 Nov 2026: desant z okrętów
-    'defensive_army':['factory:interceptor_ammo','tech:radar','factory:missiles'],
-    'production':['factory:chips','mine:zelazo','mine:ropa_naftowa','factory:interceptor_ammo'],
+    'conquest':['factory:tanks','factory:armored','factory:missiles','factory:shipyard','tech:naval_landing','factory:missiles:2'],   # 28 Nov 2026: desant z okrętów
+    'defensive_army':['factory:interceptor_ammo','tech:radar','factory:missiles','factory:shipyard','factory:missiles:2','factory:shipyard:2'],
+    'production':['factory:chips','mine:zelazo','mine:ropa_naftowa','factory:interceptor_ammo','factory:chips:2','factory:chips:3'],
     'research':['tech:it_industry','tech:chip_simple','tech:energy_industry','tech:environment_tech','tech:mining_industry'],
     'infrastructure':['tech:rail_transport','tech:air_transport','power:wind','power:solar','mine:kamien','mine:wegiel_kamienny'],   # 19 Nov 2026: kolej; 20 Nov 2026: lotnictwo
     'environment':['tech:air_filters','tech:waste_filters','power:solar','power:wind'],
@@ -58,12 +60,31 @@ TRANSPORT_GOALS=('tech:rail_transport','tech:air_transport')
 TRANSPORT_TRADE_BONUS=.15   # premia w wyborze nowych celów: ×(skłonność do handlu − 50)/50 (skłonność 100 → +0,15 ≈ waga 1. priorytetu)
 # Powinowactwo cech do rodzajów celów (skala -1..1).
 MILITARY_FACTORIES={'tanks','missiles','armored','drones','fighters','shipyard','interceptor_ammo'}
+PRODUCT_LABELS={'warships':'okręty wojenne','submarines':'okręty podwodne','carriers':'lotniskowce'}
+REBUILD_BONUS=.3   # 29 Nov 2026: premia w wyborze celów za odbudowę fabryki zniszczonej (albo zlikwidowanej po zniszczeniu)
+
+
+def factory_goal(code):
+    """'missiles:2' → ('missiles', 2); 'missiles' → ('missiles', 1). Cel z poziomem = fabryka budowana od razu na tym poziomie
+    (gra buduje fabrykę na wybranym poziomie; każdy poziom wytwarza inny produkt, np. rakiety krótkiego / średniego / dalekiego zasięgu)."""
+    kind,_,level=code.partition(':')
+    try:return kind,max(1,int(level)) if level else 1
+    except ValueError:return kind,1
+
+
+def factory_goal_key(kind,level):return f'factory:{kind}' if level<=1 else f'factory:{kind}:{level}'
 
 
 def goal_label(goal):
     kind,_,code=goal.partition(':')
     if kind=='tech':return 'Technologia: '+TECHNOLOGIES.get(code,{}).get('label',code)
-    if kind=='factory':return FACTORIES.get(code,{}).get('label',code)
+    if kind=='factory':
+        code,level=factory_goal(code)
+        label=FACTORIES.get(code,{}).get('label',code)
+        if level>1 and code in FACTORIES and level<=len(FACTORIES[code]['levels']):
+            product=FACTORIES[code]['levels'][level-1]['product']
+            label+=f' (poziom {level}: {PRODUCT_LABELS.get(product) or GOODS.get(product,(product,))[0]})'
+        return label
     if kind=='mine':return MINE_RULES.get(code,(code,))[0]
     if kind=='power':return POWER_PLANTS.get(code,{}).get('label',code)
     if kind in ('recapture','conquer'):
@@ -77,6 +98,7 @@ PLANNER_KINDS=('tech','factory','mine','power')   # plany wojskowe (recapture/co
 
 def goal_traits(goal):
     kind,_,code=goal.partition(':')
+    if kind=='factory':code=factory_goal(code)[0]
     if kind=='factory' and code=='satellites':return {'espionage':.8,'secrecy':.3,'ambition':.3,'militarism':.2}
     if kind=='factory':return {'industrialism':.7,'militarism':.6 if code in MILITARY_FACTORIES else 0,'ecology':-.3}
     if kind=='mine':return {'industrialism':.6,'ecology':-.4,'trade_propensity':.3 if code in ('zloto','srebro','kerbit','natsyt') else 0}
@@ -89,6 +111,7 @@ def goal_traits(goal):
 
 def goal_categories(goal):
     kind,_,code=goal.partition(':')
+    if kind=='factory':code=factory_goal(code)[0]
     if kind=='factory' and code in MILITARY_FACTORIES:return {'imperialist':.6,'hegemonic':.4,'isolationist':.2}
     if kind in ('factory','mine'):return {'economic':.6}
     if kind=='power':return {'economic':.3,'welfare':.2}
@@ -158,10 +181,13 @@ def supply(plan,resource,h):
         if h.deposit_regions(resource):mine(plan,resource,h);return
         plan.add(step(f'buy:{resource}','acquire',f'Zakup surowca „{RESOURCE_LABELS.get(resource,resource)}” w handlu (brak własnych złóż)','external',{'resource':resource}))
         return
-    if resource.startswith('chip_') and resource!='chip_simple' and not h.has_factory('chips'):
-        plan.add(step(f'buy:{resource}','acquire',f'Zakup towaru „{GOODS.get(resource,(resource,))[0]}” w handlu','external',{'resource':resource}));return
     if resource.startswith('chip_'):
-        if not h.has_factory('chips'):factory(plan,'chips',h,top=False)
+        # 29 Nov 2026: chip danego rodzaju wytwarza tylko fabryka chipów na odpowiednim poziomie (prosty — poziom 1)
+        level=next((i+1 for i,l in enumerate(FACTORIES['chips']['levels']) if l['product']==resource),1)
+        if h.has_factory('chips',level):return
+        if level>1:
+            plan.add(step(f'buy:{resource}','acquire',f'Zakup towaru „{GOODS.get(resource,(resource,))[0]}” w handlu','external',{'resource':resource}));return
+        factory(plan,'chips',h,top=False)
         return
 
 
@@ -211,6 +237,43 @@ def fuel(plan,h,key):
                   f'{idle:.0f} jedn. mocy stoi bez paliwa.'))
 
 
+FUEL_YEARS=1.0   # 29 Nov 2026: w koszcie elektrowni paliwowej liczony jest koszt paliwa na rok pracy (wartość jednostki wg game.paga2.pricing)
+
+
+def tech_cost(node,h,_seen=None):
+    """Koszt brakujących punktów rozwoju technologii wraz z niezbadanymi technologiami nadrzędnymi (ROI)."""
+    _seen=set() if _seen is None else _seen
+    rule=TECHNOLOGIES.get(node)
+    if rule is None or node in _seen or h.developed(node):return 0.0
+    _seen.add(node)
+    if getattr(h,'researching',None) and h.researching(node):return 0.0
+    required=rule.get('requires') or ([rule['parent']] if rule['parent'] else [])
+    return h.missing_points(node)*float(getattr(h,'point_price',POINT_PRICE))+sum(tech_cost(code,h,_seen) for code in required)
+
+
+def plant_costs(deficit,h):
+    """{rodzaj: (koszt pokrycia braku energii, liczba elektrowni)} dla elektrowni możliwych do zbudowania: budowa potrzebnej liczby
+    elektrowni + brakujące technologie + paliwo na FUEL_YEARS lat. Elektrownia paliwowa tylko przy własnym złożu albo zapasie paliwa."""
+    from game.paga2.pricing import unit_value
+    costs={}
+    for kind,rule in POWER_PLANTS.items():
+        fuel=rule['fuel']
+        if fuel and not (h.deposit_regions(fuel) or h.stock.get(fuel,0)>0):continue
+        count=max(1,math.ceil(deficit/rule['production'][0]))
+        total=count*rule['costs'][0]+tech_cost(rule['technology'],h)
+        if fuel:total+=count*rule['amounts'][0]*365*FUEL_YEARS*unit_value(fuel)
+        costs[kind]=(total,count)
+    return costs
+
+
+def cheapest_plant(deficit,h):
+    """29 Nov 2026: elektrownia o najniższym koszcie pokrycia braku energii (wcześniej: węglowa przy braku > 24 jedn. i złożu węgla,
+    w przeciwnym razie słoneczna albo wiatrowa — także gdy kosztowały kilka razy więcej za jednostkę mocy)."""
+    costs=plant_costs(deficit,h)
+    if not costs:return 'solar' if h.developed('power_solar') else 'wind'
+    return min(costs,key=lambda kind:(costs[kind][0],list(POWER_PLANTS).index(kind)))
+
+
 def energy(plan,needed,h,key):
     """Wystarczająca moc dla nowego odbiorcy; elektrownia bez paliwa (wiatr/słońce), węglowa przy dużym zapotrzebowaniu i złożu węgla."""
     if h.energy_surplus()>=needed:return True
@@ -227,29 +290,32 @@ def energy(plan,needed,h,key):
         # kończyła planowanie, a uran był planowany także bez elektrowni atomowych (zbędna kopalnia / zakupy).
         fuel(plan,h,key)
         return False
-    kind='coal' if deficit>24 and (h.deposit_regions('wegiel_kamienny') or h.stock.get('wegiel_kamienny',0)>0) else 'solar' if h.developed('power_solar') else 'wind'
+    kind=cheapest_plant(deficit,h)
     rule=POWER_PLANTS[kind]
     tech_ready=research(plan,rule['technology'],h,plan.points)
     if kind=='coal':supply(plan,'wegiel_kamienny',h)
     count=math.ceil(deficit/rule['production'][0])
-    plan.add(step(f'power:{kind}:{key}','build_power',f'{rule["label"]} (brakuje {deficit:.0f} jedn. energii; potrzeba ok. {count})','ready' if tech_ready else 'blocked',
+    if kind=='nuclear':supply(plan,'uran',h)
+    plan.add(step(f'power:{kind}:{key}','build_power',f'{rule["label"]} (brakuje {deficit:.0f} jedn. energii; potrzeba ok. {count}; najniższy koszt pokrycia)','ready' if tech_ready else 'blocked',
                   {'kind':kind},None if tech_ready else 'Wymagana technologia energetyczna.',cost=rule['costs'][0],sector='infrastructure'))
     return False
 
 
-def factory(plan,kind,h,*,top=True):
+def factory(plan,kind,h,*,top=True,level_no=1):
     rule=FACTORIES.get(kind)
     if rule is None:plan.impossible=f'Nie ma fabryki {kind}.';return False
-    if h.has_factory(kind):plan.add(step(f'factory:{kind}','build_factory',rule['label'],'done'));return True
+    if not 1<=level_no<=len(rule['levels']):plan.impossible=f'{rule["label"]} nie ma poziomu {level_no}.';return False
+    key=factory_goal_key(kind,level_no);label=goal_label(key)
+    if h.has_factory(kind,level_no):plan.add(step(key,'build_factory',label,'done'));return True
     if kind=='shipyard' and not h.coastal_regions():plan.impossible='Stocznia wymaga własnego, nieokupowanego regionu nadmorskiego.';return False
-    level=rule['levels'][0]
+    level=rule['levels'][level_no-1]
     techs=all([research(plan,t,h,plan.points) for t in level['technologies']])
     if plan.impossible:return False
     for resource in level['inputs']:supply(plan,resource,h)
     if plan.impossible:return False
-    powered=energy(plan,level['energy'],h,kind)
+    powered=energy(plan,level['energy'],h,key.partition(':')[2])
     ready=techs and powered
-    plan.add(step(f'factory:{kind}','build_factory',rule['label'],'ready' if ready else 'blocked',{'kind':kind,'coastal':kind=='shipyard'},
+    plan.add(step(key,'build_factory',label,'ready' if ready else 'blocked',{'kind':kind,'level':level_no,'coastal':kind=='shipyard'},
                   None if ready else 'Najpierw technologie i energia.',cost=level['cost'],sector=rule.get('budget_sector','infrastructure')))
     return ready
 
@@ -258,7 +324,9 @@ def decompose(goal,h):
     plan=Plan();plan.points={'left':h.points}
     kind,_,code=goal.partition(':')
     if kind=='tech':research(plan,code,h,plan.points)
-    elif kind=='factory':factory(plan,code,h)
+    elif kind=='factory':
+        code,level=factory_goal(code)
+        factory(plan,code,h,level_no=level)
     elif kind=='mine':mine(plan,code,h)
     elif kind=='power':
         rule=POWER_PLANTS.get(code)
@@ -356,21 +424,42 @@ def propose(ctx):
         active=[row for row in plans if row.status=='ACTIVE']
         goals={row.goal for row in active}
         if len(active)<max_plans(ctx):
-            closed=set(session.scalars(select(Paga2Plan.goal).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status.in_(['DONE','IMPOSSIBLE']))))
+            # 29 Nov 2026: cel zamknięty (DONE / IMPOSSIBLE) nie jest wykluczany na zawsze — każdy kandydat jest oceniany z bieżącego
+            # stanu państwa. Fabryka zniszczona w wojnie wraca do kolejki celów (nie jest już „osiągnięta”), a cel niemożliwy z powodu
+            # chwilowej okupacji złóż lub wybrzeża wraca po ich odzyskaniu. Cele nadal osiągnięte lub niemożliwe są pomijane przed
+            # wyborem sześciu najlepszych, więc nie zajmują miejsc w kolejce.
             candidates={}
             for priority,weight in weights.items():
                 for rank,goal in enumerate(PRIORITY_GOALS.get(priority,[])):
-                    if goal in goals or goal in closed:continue
+                    if goal in goals:continue
                     candidates.setdefault(goal,{'effects':{},'priority':priority})
                     candidates[goal]['effects'][priority]=max(candidates[goal]['effects'].get(priority,0),1.0-.15*rank)
+            # 29 Nov 2026: odbudowa fabryk — zniszczonych (zdrowie 0) albo osiągniętych wcześniej celów, których fabryki już nie ma
+            # (likwidacja po zniszczeniu). Cel dostaje priorytet zakończonego planu (gdy nadal jest priorytetem państwa) i premię w kolejce.
+            rebuild={factory_goal_key(kind,level):None for kind,level in (h.destroyed_factories() if hasattr(h,'destroyed_factories') else ())}
+            for goal,priority in session.execute(select(Paga2Plan.goal,Paga2Plan.priority).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status=='DONE',
+                                                                                                 Paga2Plan.goal.like('factory:%')).order_by(Paga2Plan.id)):
+                rebuild[goal]=priority if priority in weights else rebuild.get(goal)
+            for goal,priority in rebuild.items():
+                kind,level=factory_goal(goal.partition(':')[2])
+                if goal in goals or kind not in FACTORIES or h.has_factory(kind,level):continue
+                priority=priority or (candidates.get(goal) or {}).get('priority') or next(iter(weights),None)
+                if priority is None:continue
+                entry=candidates.setdefault(goal,{'effects':{},'priority':priority})
+                entry['effects'][priority]=max(entry['effects'].get(priority,0),1.0);entry['rebuild']=True
             # 22 Nov 2026: skłonność do handlu podnosi technologie transportu (kolej, lotnictwo) w kolejce celów
             trade_bonus=TRANSPORT_TRADE_BONUS*(ctx.traits.get('trade_propensity',50)-50)/50
-            rank=lambda item:sum(weights[p]*v for p,v in item[1]['effects'].items())+(trade_bonus if item[0] in TRANSPORT_GOALS else 0)
-            for goal,info in sorted(candidates.items(),key=lambda item:-rank(item))[:6]:
+            rank=lambda item:(sum(weights[p]*v for p,v in item[1]['effects'].items())+(trade_bonus if item[0] in TRANSPORT_GOALS else 0)
+                              +(REBUILD_BONUS if item[1].get('rebuild') else 0))
+            evaluated=[]
+            for goal,info in sorted(candidates.items(),key=lambda item:-rank(item)):
                 evaluation=decompose(goal,h)
                 if evaluation.impossible or evaluation.done():continue
+                evaluated.append((goal,info,evaluation))
+                if len(evaluated)==6:break
+            for goal,info,evaluation in evaluated:
                 cost=sum(s['cost'] for s in evaluation.steps if s['status'] in ('ready','blocked'))
-                options.append(Option(key=f'plan:new:{goal}',domain='planning',action='PLAN_START',label=f'Nowy plan: {goal_label(goal)}',
+                options.append(Option(key=f'plan:new:{goal}',domain='planning',action='PLAN_START',label=('Odbudowa: ' if info.get('rebuild') else 'Nowy plan: ')+goal_label(goal),
                                       effects=info['effects'],traits=goal_traits(goal),categories=goal_categories(goal),
                                       base=-2.0-min(6.0,cost/3e10),  # rozpoczęcie zobowiązuje do kosztów kolejnych etapów
                                       notes=[f'Etapy: {len(evaluation.steps)}; szacowany koszt pozostałych etapów: {cost/1e9:.1f} MLD ROI.']+[s['label'] for s in evaluation.steps][:8],
@@ -418,7 +507,7 @@ def execute(ctx,option):
         status,data=ctx.call('/game/handel/wydobycie/buduj',json={'resource':params['resource'],'level':1,'request_id':request_id,**site})
     elif kind in ('build_factory','build_power'):
         site=option.payload['site']
-        status,data=ctx.call('/game/infrastruktura/obiekty/zmien',json={'action':'build','category':'factory' if kind=='build_factory' else 'power','kind':params['kind'],'level':1,'request_id':request_id,**site})
+        status,data=ctx.call('/game/infrastruktura/obiekty/zmien',json={'action':'build','category':'factory' if kind=='build_factory' else 'power','kind':params['kind'],'level':int(params.get('level') or 1) if kind=='build_factory' else 1,'request_id':request_id,**site})
     else:return {'status':400,'error':'Nieobsługiwany etap planu.'}
     data=data if isinstance(data,dict) else {}
     if status<400:

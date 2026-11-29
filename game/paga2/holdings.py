@@ -66,7 +66,12 @@ class Holdings:
     def missing_points(self,node):
         return max(0,TECHNOLOGIES[node]['cost']-int(self.nodes.get(node,0)))
 
-    def has_factory(self,kind):return any(f['kind']==kind and f['health']>0 for f in self.factories)
+    def has_factory(self,kind,level=None):
+        """Sprawna fabryka danego rodzaju; z `level` — na dokładnie tym poziomie (każdy poziom wytwarza inny produkt, 29 Nov 2026)."""
+        return any(f['kind']==kind and f['health']>0 and (level is None or f.get('level',1)==level) for f in self.factories)
+    def destroyed_factories(self):
+        """(rodzaj, poziom) fabryk zniszczonych (zdrowie 0), jeszcze niezlikwidowanych."""
+        return {(f['kind'],f.get('level',1)) for f in self.factories if f['health']<=0}
     def has_mine(self,resource):return any(m['resource']==resource for m in self.mines)
     def mine_ready(self,resource):return any(m['resource']==resource and m['ready'] for m in self.mines)
     def has_plant(self,kind):return any(p['kind']==kind and p['health']>0 for p in self.plants)
