@@ -35,4 +35,7 @@ class PowerPlant(db.Model):
     # Pollution filter (coal plants) and the air pollution points this plant actually added to its region.
     air_filter=db.Column(db.Boolean,nullable=False,default=False,server_default=db.text('0'))
     pollution_points=db.Column(db.Integer,nullable=False,default=0,server_default=db.text('0'))
+    # 29 Nov 2026: czas budowy i rozbudowy (1 dzień Entendy na każdy 1 mld ROI kosztu); NULL — gotowa / bez rozbudowy.
+    ready_at=db.Column(db.DateTime)
+    upgrade_ready_at=db.Column(db.DateTime)   # w trakcie rozbudowy elektrownia pracuje na dotychczasowym poziomie
     __table_args__=(db.CheckConstraint('health BETWEEN 0 AND 3 AND level BETWEEN 1 AND 3',name='ck_power_values'),{'mysql_engine':'InnoDB'})

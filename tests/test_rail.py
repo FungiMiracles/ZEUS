@@ -29,7 +29,7 @@ class RailRulesTests(unittest.TestCase):
         self.assertEqual(rail.build_days(Decimal('100')), 2)
 
     def test_price(self):
-        self.assertEqual(rail.PRICE_PER_KM, Decimal('2500000'))   # 22 Nov 2026
+        self.assertEqual(rail.PRICE_PER_KM, Decimal('4000000'))   # 29 Nov 2026 (22 Nov 2026: 2,5 mln)
 
     def test_bonus_formula(self):
         # PKB per capita 30 000 × 0,01 × 5,5 mln połączonych = 1,65 MLD

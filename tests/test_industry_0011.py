@@ -33,9 +33,18 @@ class IndustryTests(CommerceFixture):
         for target in ['game.research_service.game_now','game.research.game_now','game.industry_service.game_now','game.finance_service.game_now']:
             p=patch(target,return_value=NOW);p.start();self.addCleanup(p.stop)
 
-    def operation(self,action='build',order=True,**values):
+    def operation(self,action='build',order=True,instant=True,**values):
         data=dict(action=action,category='factory',kind='chips',level=1,region_id=1,x=10,y=10,request_id=str(uuid4()));data.update(values)
         id=change_industry(1,data)
+        # 29 Nov 2026: budowa i rozbudowa elektrowni oraz rozbudowa kopalni trwają (1 dzień na 1 mld ROI) — starsze testy
+        # sprawdzają inne reguły, więc domyślnie obiekt kończy budowę/rozbudowę od razu (czasy: BuildTimeTests).
+        if instant and action in ('build','upgrade') and data['category'] in ('power','mine'):
+            obj=db.session.get(PowerPlant if data['category']=='power' else Mine,id,populate_existing=True)
+            if action=='build' and data['category']=='power':obj.ready_at=NOW;obj.checked_at=NOW
+            if action=='upgrade' and obj.upgrade_ready_at is not None:
+                obj.level+=1;obj.upgrade_ready_at=None
+                if data['category']=='mine':obj.extracted_at=max(obj.extracted_at,obj.ready_at)
+            db.session.commit()
         # 22 Nov 2026: nowa fabryka czeka na zlecenie — testy pracującej fabryki zlecają produkcję bez praktycznego limitu.
         if order and action=='build' and data['category']=='factory' and not FACTORIES[data['kind']].get('on_demand'):
             change_industry(1,dict(action='resume',category='factory',object_id=id,quantity=10**6,request_id=str(uuid4())))
@@ -56,7 +65,7 @@ class IndustryTests(CommerceFixture):
         self.assertEqual(TECHNOLOGIES['mine_iron']['parent'],'mining_industry')
         self.assertEqual(len(FACTORIES['chips']['levels']),5)
         self.assertEqual(FACTORIES['shipyard']['levels'][2]['inputs']['chip_natsyt'],5)
-        self.assertEqual(MINE_RULES['ropa_naftowa'][4],12)
+        self.assertEqual(MINE_RULES['ropa_naftowa'][4],8)   # 29 Nov 2026: czas budowy = koszt poziomu 1 w mld ROI (było 12 dni)
         self.assertEqual(month_after(datetime(2990,1,31)),datetime(2990,2,28))
 
     def test_research_prerequisites_and_partial_progress(self):
@@ -368,7 +377,48 @@ class IndustryTests(CommerceFixture):
         self.refresh();self.assertIsNone(db.session.get(AmmunitionFactory,id).production_target)
 
 
+    # 29 Nov 2026: budowa i rozbudowa elektrowni oraz rozbudowa kopalni — 1 dzień Entendy na każdy 1 mld ROI kosztu;
+    # w trakcie rozbudowy obiekt pracuje na dotychczasowym poziomie.
+    def test_power_plant_builds_then_upgrades_on_old_level(self):
+        id=self.operation(category='power',kind='coal',instant=False);self.add_stock('wegiel_kamienny',100)
+        plant=db.session.get(PowerPlant,id,populate_existing=True)
+        self.assertEqual(plant.ready_at,NOW+timedelta(days=2.3))                     # 2,3 mld ROI → 2,3 dnia
+        self.assertEqual(energy_balance(db.session,1)['sources']['coal']['production'],0)   # w budowie — bez energii
+        with self.assertRaisesRegex(FinanceError,'w budowie'):self.operation('upgrade',category='power',object_id=id,instant=False)
+        later=NOW+timedelta(days=3)
+        with patch('game.industry_service.game_now',return_value=later):
+            settle_industry(db.session,1,later);db.session.commit()
+            self.assertEqual(energy_balance(db.session,1)['sources']['coal']['production'],100)
+            self.operation('upgrade',category='power',object_id=id,instant=False)
+            with self.assertRaisesRegex(FinanceError,'Trwa rozbudowa'):self.operation('upgrade',category='power',object_id=id,instant=False)
+        plant=db.session.get(PowerPlant,id,populate_existing=True)
+        self.assertEqual((plant.level,plant.upgrade_ready_at),(1,later+timedelta(days=4.4)))   # rozbudowa 4,4 mld → 4,4 dnia
+        with patch('game.industry_service.game_now',return_value=later):
+            self.assertEqual(energy_balance(db.session,1)['sources']['coal']['production'],100)    # nadal poziom 1
+        done=later+timedelta(days=5)
+        with patch('game.industry_service.game_now',return_value=done):
+            settle_industry(db.session,1,done);db.session.commit()
+            plant=db.session.get(PowerPlant,id,populate_existing=True)
+            self.assertEqual((plant.level,plant.upgrade_ready_at),(2,None))
+            self.assertEqual(energy_balance(db.session,1)['sources']['coal']['production'],200)
+
+    def test_mine_upgrade_extracts_on_old_level_until_finished(self):
+        db.session.query(RegionZasob).filter_by(region_id=1,zasob_id=1).update({'zloze_ilosc':1000});db.session.commit()
+        id=self.mine();mine=db.session.get(Mine,id,populate_existing=True)
+        self.assertEqual(mine.ready_at-mine.starts_at,timedelta(days=2))               # kopalnia węgla 2 mld ROI → 2 dni
+        start=mine.ready_at;stock=lambda:db.session.get(ResourceStock,(1,'wegiel_kamienny'),populate_existing=True).quantity
+        before=stock() if db.session.get(ResourceStock,(1,'wegiel_kamienny')) else 0
+        with patch('game.industry_service.game_now',return_value=start):self.operation('upgrade',category='mine',object_id=id,instant=False)
+        mine=db.session.get(Mine,id,populate_existing=True)
+        self.assertEqual((mine.level,mine.upgrade_ready_at),(1,start+timedelta(days=4)))   # rozbudowa 4 mld → 4 dni
+        extract_country(db.session,1,start+timedelta(days=6));db.session.commit()
+        mine=db.session.get(Mine,id,populate_existing=True)
+        self.assertEqual((mine.level,mine.upgrade_ready_at),(2,None))
+        self.assertEqual(stock()-before,4*1+2*3)                                         # 4 dni po 1 szt., potem 2 dni po 3 szt.
+
+
 from test_game_military_flights import FlightFixture
+
 
 class PowerCombatTests(FlightFixture):
     def setUp(self):

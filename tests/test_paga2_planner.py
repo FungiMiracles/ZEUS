@@ -204,7 +204,8 @@ class PlannerEngineTests(Paga2Fixture,unittest.TestCase):
         self.assertIn('BUY_POINTS',decision.action)
         path,body=self.calls[0]
         self.assertEqual(path,'/game/badania/zmien');self.assertEqual(body['action'],'buy');self.assertEqual(body['count'],25)
-        self.assertEqual(body['expected_point_price'],planner.POINT_PRICE)
+        from game.research_pricing import point_price   # 29 Nov 2026: cena z ekranu badań państwa (PKB)
+        self.assertEqual(body['expected_point_price'],point_price(db.session,1))
         # Kolejny przebieg po zakupie: inwestycja w tę samą technologię.
         self.holdings.points=25
         self.cycle()

@@ -25,10 +25,16 @@ from models import Panstwo,Miasto,Region,Wojsko
 UNITS=('soldiers','armored','tanks')
 UNIT_LABELS={'soldiers':'żołnierzy','armored':'wozów opancerzonych','tanks':'czołgów'}
 UNIT_COST={'soldiers':Decimal(10000),'armored':Decimal(30000),'tanks':Decimal(50000)}
-WEIGHTS={'soldiers':1,'armored':3,'tanks':5}
+# 29 Nov 2026 (administrator): wóz opancerzony = 50 żołnierzy, czołg = 100 żołnierzy we wszystkich bitwach lądowych
+# (armia w marszu, garnizon bazy, obrona miasta, przechwycenie, wojska okupacyjne); wcześniej 3 i 5.
+WEIGHTS={'soldiers':1,'armored':50,'tanks':100}
 FIELDS={'soldiers':'wojska_ladowe_ilosc','armored':'wozy_opancerzone_ilosc','tanks':'czolgi_ilosc'}
-SPEED_FOOT=50
-SPEED_ARMORED=80
+# 29 Nov 2026 (administrator): marsz bez wozów opancerzonych 35 km/h; wozy przyspieszają armię o (wozy ÷ żołnierze × 400)%,
+# najwyżej do 120 km/h (np. 1000 żołnierzy i 50 wozów: +20% = 42 km/h); armia bez żołnierzy z wozami — 120 km/h.
+# Czołgi nie zmieniają prędkości. Wcześniej: 50 km/h, a z choćby jednym wozem 80 km/h.
+SPEED_FOOT=35
+SPEED_MAX=120
+ARMORED_SPEED_FACTOR=4
 ANNEX_DAYS=30
 GDP_SOURCE='ANEKSJA'
 TARGET_BASE_KINDS=('land','naval','air')
@@ -55,7 +61,11 @@ def units_from(data):
 
 
 def speed(units):
-    return SPEED_ARMORED if units.get('armored') else SPEED_FOOT
+    """Prędkość przemarszu (km/h, pełne km/h): 35 × (1 + 4 × wozy ÷ żołnierze), najwyżej 120."""
+    armored=int(units.get('armored') or 0);soldiers=int(units.get('soldiers') or 0)
+    if not armored:return SPEED_FOOT
+    if not soldiers:return SPEED_MAX
+    return min(SPEED_MAX,round(SPEED_FOOT*(1+ARMORED_SPEED_FACTOR*armored/soldiers)))
 
 
 def gdp_per_capita(session,country_id):

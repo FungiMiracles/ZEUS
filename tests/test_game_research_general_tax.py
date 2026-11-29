@@ -133,8 +133,10 @@ class GeneralTaxTests(MilitaryFixture):
 class ResearchTests(MilitaryFixture):
     def setUp(self):
         super().setUp()
-        db.session.execute(text("INSERT INTO game_state_budget_allocations(id,budget_id,category_code,amount) VALUES(2,1,'research',100000000000),(3,1,'infrastructure',10000000000)"));db.session.commit()
-        for target in ['game.research_service.game_now','game.research.game_now']:
+        db.session.execute(text("INSERT INTO game_state_budget_allocations(id,budget_id,category_code,amount) VALUES(2,1,'research',100000000000),(3,1,'infrastructure',10000000000)"))
+        # 29 Nov 2026: cena punktu = PKB × 0,00005 (20–400 mln) — PKB 3 bln daje dotychczasowe 150 mln ROI (wzór: test_research_pricing)
+        db.session.execute(text('UPDATE panstwa SET panstwo_PKB=3000000000000 WHERE PANSTWO_ID IN (1,2)'));db.session.commit()
+        for target in ['game.research_service.game_now','game.research.game_now','game.finance_service.game_now']:
             clock=patch(target,return_value=NOW);clock.start();self.addCleanup(clock.stop)
 
     def change_research(self,action,**extra):

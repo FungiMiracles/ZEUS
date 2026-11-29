@@ -21,7 +21,7 @@ class Holdings:
                         for f in session.scalars(select(AmmunitionFactory).where(AmmunitionFactory.panstwo_id==country_id,AmmunitionFactory.removed_at.is_(None)))]
         self.mines=[{'id':m.id,'resource':m.resource,'level':m.level,'region':m.region_id,'x':m.map_x,'y':m.map_y,'ready':m.ready_at<=now,'ready_at':m.ready_at}
                     for m in session.scalars(select(Mine).where(Mine.panstwo_id==country_id,Mine.removed_at.is_(None)))]
-        self.plants=[{'id':p.id,'kind':p.kind,'level':p.level,'region':p.region_id,'x':p.map_x,'y':p.map_y,'health':p.health,'running':bool(p.running)}
+        self.plants=[{'id':p.id,'kind':p.kind,'level':p.level,'region':p.region_id,'x':p.map_x,'y':p.map_y,'health':p.health,'running':bool(p.running),'ready':p.ready_at is None or p.ready_at<=now}   # 29 Nov 2026: czas budowy
                      for p in session.scalars(select(PowerPlant).where(PowerPlant.panstwo_id==country_id,PowerPlant.removed_at.is_(None)))]
         self.stock={row.resource:int(row.quantity) for row in session.scalars(select(ResourceStock).where(ResourceStock.panstwo_id==country_id))}
         scope=controlled_ids(session,country_id) or [country_id]
@@ -74,7 +74,7 @@ class Holdings:
 
     def idle_capacity(self):
         """Moc sprawnych elektrowni, które nie produkują (brak paliwa) — nowe elektrownie tego nie naprawią."""
-        return sum(POWER_PLANTS[p['kind']]['production'][p['level']-1] for p in self.plants if p['health']>=3 and not p.get('running',True) and p['kind'] in POWER_PLANTS)
+        return sum(POWER_PLANTS[p['kind']]['production'][p['level']-1] for p in self.plants if p['health']>=3 and p.get('ready',True) and not p.get('running',True) and p['kind'] in POWER_PLANTS)
     def coastal_regions(self):return [r['id'] for r in self.regions if r['coastal']]
     def deposit_regions(self,resource):return self.deposits.get(resource,[])
     def objects_in(self,region):

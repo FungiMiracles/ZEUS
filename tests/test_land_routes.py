@@ -109,7 +109,7 @@ class RouteMarchTests(LandWarFixture):
         army = self.army(id)
         self.assertEqual(army.route, self.DETOUR)
         self.assertAlmostEqual(army.distance_km, 180)
-        self.assertEqual(army.arrives_at - army.starts_at, timedelta(hours=180 / 50))
+        self.assertEqual(army.arrives_at - army.starts_at, timedelta(hours=180 / 35))   # 29 Nov 2026: 35 km/h (było 50)
         middle = army.starts_at + (army.arrives_at - army.starts_at) / 2
         self.assertEqual(tuple(round(v, 6) for v in land_war.army_position(army, middle)), (50.0, 40.0))
         self.assertEqual(land_war.army_data(army)['route'], self.DETOUR)

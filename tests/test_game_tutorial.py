@@ -42,7 +42,7 @@ class TutorialTests(FeatureTestCase):
 
     def test_welcome_then_section_each_shown_once(self):
         page=self.client.get('/game/badania-test').text
-        self.assertLess(page.index('[main|'),page.index('[research|Badania i rozwój|Za 150 mln ROI możesz kupić 1 punkt rozwoju.'))
+        self.assertLess(page.index('[main|'),page.index('[research|Badania i rozwój|Cena 1 punktu rozwoju zależy od PKB państwa'))
         self.assertEqual(self.close('main').status_code,200)
         page=self.client.get('/game/badania-test').text
         self.assertNotIn('[main|',page);self.assertIn('[research|',page)

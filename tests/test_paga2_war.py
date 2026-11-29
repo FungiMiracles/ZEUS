@@ -118,7 +118,7 @@ class LandTests(unittest.TestCase):
 
     def test_visible_occupiers_raise_estimate_and_recapture_preferred(self):
         occupied=screen(armies=[{'status':'OCCUPYING','targetCityId':600,'units':{'soldiers':5000,'tanks':100,'armored':0}}])
-        self.assertAlmostEqual(war.battle_estimate(wctx(),'city',None,600,occupied),(5000+500)*1.2)
+        self.assertAlmostEqual(war.battle_estimate(wctx(),'city',None,600,occupied),(5000+100*100)*1.2)   # 29 Nov 2026: czołg = 100 żołnierzy
         f=forces(bases=[self.land_base(soldiers=20000,tanks=300)])
         options=war.land_options(wctx(),f,occupied,{'cities':{}},{7},[('city',600,[1,1],7,None,True)])
         [recapture]=options
@@ -137,14 +137,14 @@ class LandTests(unittest.TestCase):
         self.assertEqual(war.land_options(wctx(),forces(bases=[self.land_base()]),screen(),CONFIG,{7},[]),[])
 
     def test_defeats_raise_margin_and_lead_to_preparation_instead_of_new_attack(self):
-        f=forces(bases=[self.land_base(soldiers=10000,tanks=100)],army={'wyszkolenie_ladowe':100},soldiers={'land':5000,'air':0,'naval':0})
+        f=forces(bases=[self.land_base(soldiers=10000,tanks=40)],army={'wyszkolenie_ladowe':100},soldiers={'land':5000,'air':0,'naval':0})
         occupied=screen(armies=[{'status':'OCCUPYING','targetCityId':600,'units':{'soldiers':5000,'tanks':0,'armored':0}}])
         target=[('city',600,[1,1],7,None,True)]
         [attack]=war.land_options(wctx(),f,occupied,{'cities':{}},{7},target)
-        self.assertEqual(attack.action,'RECAPTURE')                             # 10 500 ≥ 6 000 × 1,5
+        self.assertEqual(attack.action,'RECAPTURE')                             # 10 000 + 40 × 100 = 14 000 ≥ 6 000 × 1,5 (29 Nov 2026: czołg = 100)
         self.intel['targets']={('city',600):{'defeats':3,'last':{'strength':9000.0}}}
         [prepare]=war.land_options(wctx(),f,occupied,{'cities':{}},{7},target)
-        self.assertEqual(prepare.action,'WAR_PREPARE')                          # po 3 porażkach margines ×2,4 → 14 400 > 10 500: przygotowanie
+        self.assertEqual(prepare.action,'WAR_PREPARE')                          # po 3 porażkach margines ×2,4 → 14 400 > 14 000: przygotowanie
         self.assertEqual(prepare.payload['goal'],'recapture:city:600');self.assertEqual(prepare.payload['steps'][0]['status'],'blocked')
         self.plans={('city',600):(42,'recapture:city:600')}
         options={o.action:o for o in war.land_options(wctx(),f,occupied,{'cities':{}},{7},target)}

@@ -147,13 +147,18 @@ class AirportDataTests(MilitaryFixture):
     def test_connections_income_and_suspension(self):
         a, b, x = self.airport(11), self.airport(12), self.airport(21, country=2)
         self.airport(13, ready=+3)                                             # w budowie — bez połączeń
+        # 29 Nov 2026: dochód od mieszkańca = PKB per capita państwa × 0,017 — państwo 1: 1000 ROI → 17 ROI, państwo 2: 2000 ROI → 34 ROI
+        from sqlalchemy import text
+        db.session.execute(text('UPDATE panstwa SET panstwo_populacja=1000000, panstwo_PKB=1000000000 WHERE PANSTWO_ID=1'))
+        db.session.execute(text('UPDATE panstwa SET panstwo_populacja=1000000, panstwo_PKB=2000000000 WHERE PANSTWO_ID=2')); db.session.commit()
+        self.assertEqual(airports.income_per_resident(db.session, 1), Decimal('17'))
         self.assertEqual(len(airports.connections(db.session, NOW)), 3)          # A–B, A–X, B–X
-        # państwo 1: A–B (5+3) + A–X (5+2) + B–X (3+2) = 20 mln × 10
-        self.assertEqual(airports.income(db.session, 1, NOW), Decimal('200000000.00'))
-        # państwo 2: tylko połączenia własnego lotniska X: (5+2) + (3+2) = 12 mln × 10
-        self.assertEqual(airports.income(db.session, 2, NOW), Decimal('120000000.00'))
+        # państwo 1: A–B (5+3) + A–X (5+2) + B–X (3+2) = 20 mln × 17
+        self.assertEqual(airports.income(db.session, 1, NOW), Decimal('340000000.00'))
+        # państwo 2: tylko połączenia własnego lotniska X: (5+2) + (3+2) = 12 mln × 34 (własne PKB per capita)
+        self.assertEqual(airports.income(db.session, 2, NOW), Decimal('408000000.00'))
         db.session.add(AirRouteSuspension(airport_id=x.id, other_id=a.id)); db.session.commit()   # zawiesza druga strona
-        self.assertEqual(airports.income(db.session, 1, NOW), Decimal('130000000.00'))
+        self.assertEqual(airports.income(db.session, 1, NOW), Decimal('221000000.00'))
         routes = airports.airport_routes(db.session, a, NOW)
         x_route = next(r for r in routes if r['otherId'] == x.id)
         self.assertEqual((x_route['active'], x_route['suspendedByOther'], x_route['suspendedByMe']), (False, True, False))

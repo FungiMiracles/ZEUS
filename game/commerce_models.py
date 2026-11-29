@@ -17,6 +17,7 @@ class Mine(db.Model):
     level=db.Column(db.Integer,nullable=False,default=1,server_default=db.text('1'))
     removed_at=db.Column(db.DateTime)
     investment=db.Column(db.Numeric(29,2),nullable=False,default=0,server_default=db.text('0'))
+    upgrade_ready_at=db.Column(db.DateTime)   # 29 Nov 2026: koniec rozbudowy na kolejny poziom (w trakcie — wydobycie na starym poziomie)
     id=db.Column(db.Integer,primary_key=True)
     panstwo_id=db.Column(db.Integer,db.ForeignKey('panstwa.PANSTWO_ID'),nullable=False,index=True)
     region_id=db.Column(db.Integer,db.ForeignKey('regiony.region_id'),nullable=False,index=True)

@@ -412,12 +412,12 @@ def visible_power(country_id,world=False):
 # ---------------- Wojska lądowe: obrona miast, inwazja, okupacja (11 Nov 2026) ----------------
 
 def land_war_config(country_id,mode):
-    from game.land_war import (UNIT_COST,WEIGHTS,SPEED_FOOT,SPEED_ARMORED,ANNEX_DAYS,gdp_per_capita,training,visible_armies,visible_occupations)
+    from game.land_war import (UNIT_COST,WEIGHTS,SPEED_FOOT,SPEED_MAX,ARMORED_SPEED_FACTOR,ANNEX_DAYS,gdp_per_capita,training,visible_armies,visible_occupations)
     from game.road_projects import neighboring_countries
     from game.military_service import CAPACITIES
     icon=lambda name:url_for('static',filename='icons/'+name)
     return {'unitCosts':{unit:str(cost) for unit,cost in UNIT_COST.items()},'gdpPerCapita':str(gdp_per_capita(db.session,country_id)),
-            'weights':WEIGHTS,'speeds':{'foot':SPEED_FOOT,'armored':SPEED_ARMORED},'annexDays':ANNEX_DAYS,'training':training(db.session,country_id),
+            'weights':WEIGHTS,'speeds':{'foot':SPEED_FOOT,'max':SPEED_MAX,'armoredFactor':ARMORED_SPEED_FACTOR},'annexDays':ANNEX_DAYS,'training':training(db.session,country_id),
             'neighbors':sorted(neighboring_countries(db.session,country_id)) if mode=='war' else [],
             'armies':visible_armies(db.session,country_id),'occupations':visible_occupations(db.session,country_id),
             'icons':{'city':icon('MIASTO.svg'),'invasion':icon('INWAZJA.svg'),'soldiers':icon('CZŁOWIEK.svg'),'armored':icon('WÓZ OPANCERZONY.svg'),'tanks':icon('CZOŁG.svg')},

@@ -130,7 +130,7 @@ def research(plan,node,h,points):
     if plan.impossible:return False
     need=h.missing_points(node);use=min(points['left'],need);short=need-use;points['left']-=use
     if short>0:
-        plan.add(step(f'buy:{node}','buy_points',f'Zakup {short} pkt rozwoju na „{rule["label"]}”','ready',{'node':node,'count':short},cost=short*POINT_PRICE,sector='research'))
+        plan.add(step(f'buy:{node}','buy_points',f'Zakup {short} pkt rozwoju na „{rule["label"]}”','ready',{'node':node,'count':short},cost=short*getattr(h,'point_price',POINT_PRICE),sector='research'))
     status='ready' if parent_ready and short==0 else 'blocked'
     reason=None if status=='ready' else ('Najpierw technologia nadrzędna.' if not parent_ready else 'Brakuje punktów rozwoju.')
     plan.add(step(f'invest:{node}','invest',f'Inwestycja {need} pkt w „{rule["label"]}”','ready' if status=='ready' else 'blocked',{'node':node,'count':need},reason))
@@ -178,7 +178,7 @@ def fuel(plan,h,key):
     """Paliwo dla elektrowni stojących z jego braku: dodatkowa kopalnia (albo jej technologia) i zakup w handlu;
     bez złóż i z technologią OZE — elektrownia wiatrowa/słoneczna, która paliwa nie potrzebuje."""
     idle_fuels={POWER_PLANTS[p['kind']]['fuel'] for p in h.plants
-                if p['kind'] in POWER_PLANTS and POWER_PLANTS[p['kind']]['fuel'] and p['health']>=3 and not p.get('running',True)}
+                if p['kind'] in POWER_PLANTS and POWER_PLANTS[p['kind']]['fuel'] and p['health']>=3 and p.get('ready',True) and not p.get('running',True)}
     idle=h.idle_capacity() if hasattr(h,'idle_capacity') else 0
     renewable=False
     for code in sorted(idle_fuels):
@@ -215,6 +215,11 @@ def energy(plan,needed,h,key):
     """Wystarczająca moc dla nowego odbiorcy; elektrownia bez paliwa (wiatr/słońce), węglowa przy dużym zapotrzebowaniu i złożu węgla."""
     if h.energy_surplus()>=needed:return True
     deficit=needed-h.energy_surplus()
+    # 29 Nov 2026: elektrownie w budowie (czas budowy 1 dzień na 1 mld ROI) pokryją część braku — bez budowy kolejnych w tym celu
+    pending=sum(POWER_PLANTS[p['kind']]['production'][p['level']-1] for p in getattr(h,'plants',[]) if p['kind'] in POWER_PLANTS and not p.get('ready',True) and p['health']>=3)
+    if pending>=deficit:
+        plan.add(step(f'power:pending:{key}','build_power',f'Elektrownie w budowie ({pending:.0f} jedn. energii)','building'));return False
+    deficit-=pending
     idle=h.idle_capacity() if hasattr(h,'idle_capacity') else 0
     if idle>0:
         # 12 Nov 2026: elektrownie stoją z braku paliwa — kolejne by nie pomogły (pętla budowy). Najpierw paliwo (wydobycie lub zakup).
@@ -286,6 +291,17 @@ def _km(ctx):
     return ctx._km
 
 
+def point_price(ctx):
+    """29 Nov 2026: cena punktu rozwoju państwa z ekranu badań (PKB na początek kwartału; game.research_pricing),
+    bez odczytu — cena referencyjna POINT_PRICE."""
+    if getattr(ctx,'_point_price',None) is None:
+        try:data=(ctx.screen('research') or {}).get('data') or {}
+        except Exception:data={}
+        try:ctx._point_price=int(data.get('pointPrice') or POINT_PRICE)
+        except (TypeError,ValueError):ctx._point_price=POINT_PRICE
+    return ctx._point_price
+
+
 def max_plans(ctx):return 1+int(ctx.traits.get('ambition',50)//50)
 
 
@@ -296,21 +312,24 @@ def step_option(ctx,plan_row,item,weight_key):
                   categories=goal_categories(plan_row.goal),cost=float(item['cost'] or 0),sector=item['sector'],base=6.0,
                   notes=[f'Etap planu #{plan_row.id}: {goal_label(plan_row.goal)}.'],payload={'plan_id':plan_row.id,'step':item,'group':f'plan:{plan_row.id}'})
     if kind=='buy_points':
+        price=point_price(ctx);option.payload['point_price']=price
         # Zakup w granicach rozwagi finansowej: tylu punktów, ile pozwala limit jednej akcji w sektorze badań.
-        affordable=int(.6*ctx.limits['per_action']*ctx.sector_start('research')//POINT_PRICE)
+        affordable=int(.6*ctx.limits['per_action']*ctx.sector_start('research')//price)
         # 13 Nov 2026: co najmniej 1 punkt, jeśli sektor badań ma na niego środki — mały budżet nie blokuje rozwoju na zawsze
-        if affordable<1 and ctx.sector_start('research')>=POINT_PRICE:affordable=1
+        if affordable<1 and ctx.sector_start('research')>=price:affordable=1
         count=min(params['count'],affordable)
-        if count<1:option.cost=float(POINT_PRICE);option.notes.append('Budżet badań nie wystarcza nawet na 1 punkt w granicach rozwagi.')
+        if count<1:option.cost=float(price);option.notes.append('Budżet badań nie wystarcza nawet na 1 punkt w granicach rozwagi.')
         else:
-            option.cost=float(count*POINT_PRICE);option.payload['count']=count
-            if count==1 and int(.6*ctx.limits['per_action']*ctx.sector_start('research')//POINT_PRICE)<1:option.payload['minimal_purchase']=True
+            option.cost=float(count*price);option.payload['count']=count
+            if count==1 and int(.6*ctx.limits['per_action']*ctx.sector_start('research')//price)<1:option.payload['minimal_purchase']=True
         if count<params['count']:option.notes.append(f'Zakup częściowy: {count} z {params["count"]} pkt (limit wydatku jednej akcji).')
     return option
 
 
 def propose(ctx):
     h=_holdings(ctx);options=[]
+    try:h.point_price=point_price(ctx)   # koszt etapów „zakup punktów” po cenie państwa
+    except AttributeError:pass
     from game.paga2.catalog import priority_weights
     weights=priority_weights(ctx.priorities)
     with Session(db.engine) as session,session.begin():
@@ -391,7 +410,7 @@ def execute(ctx,option):
     item=option.payload['step'];params=item['params'];kind=item['kind']
     request_id=str(uuid5(NAMESPACE_URL,f'paga2:{ctx.request_key}:{option.key}'))
     if kind=='buy_points':
-        status,data=ctx.call('/game/badania/zmien',json={'action':'buy','count':option.payload['count'],'expected_point_price':POINT_PRICE,'request_id':request_id})
+        status,data=ctx.call('/game/badania/zmien',json={'action':'buy','count':option.payload['count'],'expected_point_price':option.payload.get('point_price',POINT_PRICE),'request_id':request_id})
     elif kind=='invest':
         status,data=ctx.call('/game/badania/zmien',json={'action':'invest','node':params['node'],'count':params['count'],'request_id':request_id})
     elif kind=='build_mine':

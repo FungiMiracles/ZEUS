@@ -57,7 +57,7 @@ class TechnologyTests(RadarFixture):
         from game.industry_catalog import TECHNOLOGIES, TECHNOLOGY_DESCRIPTIONS
         from game.research import technology_layout
         rule = TECHNOLOGIES['radar']
-        self.assertEqual((rule['label'], rule['cost'], rule['parent'], rule['icon']), ('Rozpoznanie radarowe', 600, 'chip_natsyt', 'radar'))
+        self.assertEqual((rule['label'], rule['cost'], rule['parent'], rule['icon']), ('Rozpoznanie radarowe', 400, 'chip_natsyt', 'radar'))   # 29 Nov 2026: 400 pkt (było 600)
         self.assertIn('radar', TECHNOLOGY_DESCRIPTIONS)
         layout = technology_layout()
         self.assertIn('radar', layout['positions'])

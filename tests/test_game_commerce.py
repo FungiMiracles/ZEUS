@@ -65,7 +65,8 @@ class CommerceTests(CommerceFixture):
     def test_build_cost_duration_and_idempotency(self):
         key=str(uuid4());id=self.mine(request_id=key);self.assertEqual(self.mine(request_id=key),id)
         db.session.expire_all();mine=db.session.get(Mine,id)
-        self.assertEqual(mine.ready_at,NOW+timedelta(days=5));self.assertEqual(db.session.query(MiningExpense).one().amount,2000000000)
+        self.assertEqual(mine.ready_at,NOW+timedelta(days=2));   # 29 Nov 2026: 1 dzień na 1 mld ROI (kopalnia węgla 2 mld; było 5 dni)
+        self.assertEqual(db.session.query(MiningExpense).one().amount,2000000000)
         self.assertEqual(self.count(Mine),1)
         with self.assertRaises(FinanceError):self.mine(request_id=key,x=9)
     def test_invalid_location_owner_funds(self):
@@ -77,7 +78,7 @@ class CommerceTests(CommerceFixture):
         self.assertEqual(self.count(Mine),0)
     def test_mining_starts_after_ready_is_finite_and_exactly_once(self):
         id=self.mine();db.session.expire_all()
-        for days,quantity in [(5,20),(6,21),(7,22),(7,22),(50,23),(100,23)]:
+        for days,quantity in [(2,20),(3,21),(4,22),(4,22),(50,23),(100,23)]:   # 29 Nov 2026: budowa 2 dni (było 5)
             extract_country(db.session,1,NOW+timedelta(days=days));db.session.commit()
             self.assertEqual(int(db.session.get(ResourceStock,(1,'wegiel_kamienny')).quantity),quantity)
         self.assertEqual(db.session.scalar(select(RegionZasob).where(RegionZasob.region_id==1,RegionZasob.zasob_id==1)).zloze_ilosc,0)
@@ -95,6 +96,13 @@ class CommerceTests(CommerceFixture):
         deliver_shipments(db.session,NOW+timedelta(minutes=59));db.session.commit();self.assertIsNone(db.session.get(ResourceStock,(2,'wegiel_kamienny')))
         deliver_shipments(db.session,NOW+timedelta(hours=1));db.session.commit();deliver_shipments(db.session,NOW+timedelta(hours=2));db.session.commit()
         self.assertEqual(db.session.get(ResourceStock,(2,'wegiel_kamienny')).quantity,5)
+        # 29 Nov 2026: powiadomienie kupującego o dostawie (jedno, mimo ponownego rozliczenia)
+        from game.forum_models import GameNotification
+        from models import Panstwo,Miasto
+        seller=db.session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==1))
+        port=db.session.scalar(select(Miasto.miasto_nazwa).where(Miasto.miasto_id==db.session.get(TradeShipment,shipment).arrival_port_id))
+        texts=[n.system_text for n in db.session.query(GameNotification).filter(GameNotification.system_text.like('Transport %'))]
+        self.assertEqual(texts,[f'Transport 5 Węgiel kamienny z {seller} dopłynął do {port}'])
         self.assertEqual(_reserve_for_account(db.session.get(StateFinancialAccount,1),None),1000)
         resale=create_offer(2,{'request_id':str(uuid4()),'cargo':{'wegiel_kamienny':5},'price':'500','port_id':102,'departure_rate':'0'});self.assertIsNotNone(resale)
     @patch('game.military_geography.region_adjacency',return_value={})   # bez sąsiadów lądowych — reguła portu sąsiada: test_trade_neighbor_ports

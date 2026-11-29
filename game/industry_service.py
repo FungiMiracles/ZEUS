@@ -7,7 +7,7 @@ from sqlalchemy import select,func
 from sqlalchemy.orm import Session
 from extensions import db
 from models import Panstwo,Region,Wojsko
-from game.industry_catalog import TECHNOLOGIES,FACTORIES,POWER_PLANTS,MINE_RULES,ARMY_GOODS,COAL_POLLUTION,FILTER_TECHNOLOGY,FILTER_COSTS,FACTORY_DEGRADATION,WASTE_FILTER_TECHNOLOGY,WASTE_FILTER_COSTS,FILTER_SECTOR
+from game.industry_catalog import build_days,TECHNOLOGIES,FACTORIES,POWER_PLANTS,MINE_RULES,ARMY_GOODS,COAL_POLLUTION,FILTER_TECHNOLOGY,FILTER_COSTS,FACTORY_DEGRADATION,WASTE_FILTER_TECHNOLOGY,WASTE_FILTER_COSTS,FILTER_SECTOR
 from game.industry_models import PowerPlant,IndustryClock,IndustryMovement
 from game.research_models import AmmunitionFactory,ResearchAccount
 from game.commerce_models import Mine,ResourceStock
@@ -77,9 +77,19 @@ def idle_energy(f):
 def finish_order(session,country,f,rule):
     f.paused=True;f.production_target=None;f.running=False
     notify(session,country,FACTORIES[f.kind]['label']+f' #{f.id}: zlecenie produkcji zrealizowane — fabryka przeszła w stan wstrzymania.')
-def power_can_work(session,p):
+def power_ready(p,moment=None):
+    """29 Nov 2026: elektrownia ukończona (ready_at NULL — sprzed wprowadzenia czasu budowy)."""
+    return p.ready_at is None or p.ready_at<=(moment or game_now())
+
+def complete_upgrade(obj,moment):
+    """29 Nov 2026: koniec rozbudowy elektrowni/kopalni — od tej chwili obiekt pracuje na nowym poziomie."""
+    if obj.upgrade_ready_at is not None and obj.upgrade_ready_at<=moment:
+        obj.level=min(3,obj.level+1);obj.upgrade_ready_at=None;return True
+    return False
+
+def power_can_work(session,p,moment=None):
     rule=POWER_PLANTS[p.kind]
-    return p.removed_at is None and p.health==3 and (rule['fuel'] is None or available(session,p.panstwo_id,rule['fuel'])>=rule['amounts'][p.level-1])
+    return p.removed_at is None and p.health==3 and power_ready(p,moment) and (rule['fuel'] is None or available(session,p.panstwo_id,rule['fuel'])>=rule['amounts'][p.level-1])
 
 def settle_industry(session,country,now=None):
     now=now or game_now()
@@ -99,8 +109,9 @@ def settle_industry(session,country,now=None):
         if moment>now:break
         extract_country(session,country,moment)
         for p in plants:
+            complete_upgrade(p,moment)   # rozbudowa zakończona przed tą dobą — nowy poziom
             if p.checked_at+DAY>moment:continue
-            active=power_can_work(session,p)
+            active=power_can_work(session,p,moment)
             if not active and p.running and p.ever_worked:notify(session,country,POWER_PLANTS[p.kind]['label']+f' #{p.id}: produkcja energii została wstrzymana — brak paliwa lub uszkodzenie.')
             if active:
                 rule=POWER_PLANTS[p.kind]
@@ -130,6 +141,7 @@ def settle_industry(session,country,now=None):
                 notify(session,country,FACTORIES[f.kind]['label']+f' #{f.id}: produkcja została wstrzymana — '+('brak energii w sieci (deficyt energii).' if workable else 'brak surowców lub uszkodzenie.'))
             f.running=active;f.produced_at+=DAY
         session.flush()
+    for p in plants:complete_upgrade(p,now)
     extract_country(session,country,now)
     from game.nuclear import settle_orders
     settle_orders(session,country,now)
@@ -272,7 +284,9 @@ def change_industry(user_id,data):
                                       waste_filter=False,degradation_points=FACTORY_DEGRADATION,paused=not FACTORIES[kind].get('on_demand'))   # 22 Nov 2026: nowa fabryka czeka na zlecenie
                 change_degradation(session,region,obj.degradation_points)
             else:
-                obj=PowerPlant(panstwo_id=country,region_id=region,map_x=x,map_y=y,level=1,kind=kind,investment=cost,created_game_at=now,checked_at=now,
+                # 29 Nov 2026: budowa trwa 1 dzień Entendy na każdy 1 mld ROI kosztu; produkcja od ukończenia
+                ready=now+timedelta(days=build_days(cost))
+                obj=PowerPlant(panstwo_id=country,region_id=region,map_x=x,map_y=y,level=1,kind=kind,investment=cost,created_game_at=now,checked_at=ready,ready_at=ready,
                                air_filter=False,pollution_points=COAL_POLLUTION if kind=='coal' else 0)
                 change_pollution(session,region,obj.pollution_points)
             session.add(obj);session.flush()
@@ -313,8 +327,10 @@ def change_industry(user_id,data):
                 defense=session.scalar(select(MissileDefense).where(MissileDefense.target_kind==category,MissileDefense.target_id==obj.id))
                 if defense:defense.health=0;defense.ammunition=0
             elif action=='upgrade' and category in ('mine','power'):
+                if obj.upgrade_ready_at is not None:raise FinanceError('Trwa rozbudowa obiektu — kolejną można zlecić po jej zakończeniu.')
                 if obj.level>=3:raise FinanceError('Maksymalny poziom wynosi 3.')
                 if obj.health<=0:raise FinanceError('Zniszczonego obiektu nie można rozbudować.')
+                if category=='power' and not power_ready(obj,now):raise FinanceError('Elektrownia jest jeszcze w budowie.')
                 if category=='mine':
                     if obj.ready_at>now:raise FinanceError('Kopalnia jest jeszcze w budowie.')
                     rule=MINE_RULES[obj.resource];require_technologies(session,country,[rule[1]]);cost=Decimal(rule[2][obj.level]*1000000000)
@@ -323,8 +339,8 @@ def change_industry(user_id,data):
                     rule=POWER_PLANTS[obj.kind];require_technologies(session,country,[rule['technology']]);cost=Decimal(rule['costs'][obj.level])
                     # A filter follows the plant to the next level; the price difference of the filter is added.
                     if obj.air_filter:environment=Decimal(FILTER_COSTS[obj.level]-FILTER_COSTS[obj.level-1])
-                obj.level+=1;obj.investment+=cost
-                if category=='mine':obj.extracted_at=max(obj.extracted_at,now)
+                # 29 Nov 2026: rozbudowa trwa 1 dzień Entendy na każdy 1 mld ROI kosztu; do jej końca obiekt pracuje na dotychczasowym poziomie
+                obj.investment+=cost;obj.upgrade_ready_at=now+timedelta(days=build_days(cost))
             elif action=='filter' and category=='power':
                 if obj.kind!='coal':raise FinanceError('Filtr zanieczyszczeń można zamontować tylko na elektrowni węglowej.')
                 if obj.air_filter:raise FinanceError('Ta elektrownia ma już filtr zanieczyszczeń.')
@@ -377,13 +393,17 @@ def object_data(obj,category,powered=None):
                    wasteFilterCost=WASTE_FILTER_COSTS[obj.level-1] if not obj.waste_filter else None,paused=obj.paused,target=obj.production_target,idleEnergy=float(idle_energy(obj)),energy=spec['energy'],product=spec['product'],quantity=spec['quantity'],days=spec['days'],missingInputs=missing,ready=True,progress=100,effectiveQuantity=spec['quantity'] if status=='pracuje' else 0)
     elif category=='power':
         rule=POWER_PLANTS[obj.kind];label=rule['label'];icon=rule['icon'];health=obj.health*100/3
-        status='zniszczona' if obj.health==0 else 'uszkodzona' if obj.health<3 else 'pracuje' if power_can_work(__import__('sqlalchemy.orm',fromlist=['object_session']).object_session(obj),obj) else 'brak paliwa'
+        status='w budowie' if not power_ready(obj) else 'zniszczona' if obj.health==0 else 'uszkodzona' if obj.health<3 else 'pracuje' if power_can_work(__import__('sqlalchemy.orm',fromlist=['object_session']).object_session(obj),obj) else 'brak paliwa'
         from sqlalchemy.orm import object_session
         from game.infrastructure_effects import energy_factor
         region=object_session(obj).get(Region,obj.region_id)
         output=plant_output(object_session(obj),obj)
         if status=='pracuje' and output==0:status='brak infrastruktury'
-        extra=dict(ready=True,progress=100,effectiveDailyProduction=output if status=='pracuje' else 0,dailyProduction=rule['production'][obj.level-1],
+        built=power_ready(obj);stamp=lambda value:value.isoformat()+'Z' if value else None
+        span=max(1,(obj.ready_at-obj.created_game_at).total_seconds()) if obj.ready_at else 1
+        extra=dict(ready=built,readyAt=stamp(obj.ready_at),progress=100 if built else max(0,min(99,int((game_now()-obj.created_game_at).total_seconds()/span*100))),
+                   upgradeReadyAt=stamp(obj.upgrade_ready_at),upgradeLevel=obj.level+1 if obj.upgrade_ready_at else None,
+                   effectiveDailyProduction=output if status=='pracuje' else 0,dailyProduction=rule['production'][obj.level-1],
                    efficiencyPercent=int(energy_factor(region.region_stan_infra_energetycznej if region else 0)*100),repairCost=str((obj.investment*Decimal(3-obj.health)/3).quantize(Decimal('.01'))),
                    upgradeCost=rule['costs'][obj.level]+(FILTER_COSTS[obj.level]-FILTER_COSTS[obj.level-1] if obj.air_filter else 0) if obj.level<3 else None,
                    upgradeFilterCost=FILTER_COSTS[obj.level]-FILTER_COSTS[obj.level-1] if obj.air_filter and obj.level<3 else None,
@@ -391,7 +411,7 @@ def object_data(obj,category,powered=None):
                    filterCost=FILTER_COSTS[obj.level-1] if obj.kind=='coal' and not obj.air_filter else None)
     else:
         from game.mining_service import mine_data
-        return {**mine_data(obj,game_now()),'category':'mine','kind':obj.resource,'icon':'KOPALNIA.svg','status':'w budowie' if obj.ready_at>game_now() else 'zniszczona' if obj.health<=0 else 'gotowa','refund':str(Decimal(MINE_RULES[obj.resource][2][obj.level-1]*1000000000)/4)}
+        return {**mine_data(obj,game_now()),'upgradeReadyAt':obj.upgrade_ready_at.isoformat()+'Z' if obj.upgrade_ready_at else None,'upgradeLevel':obj.level+1 if obj.upgrade_ready_at else None,'category':'mine','kind':obj.resource,'icon':'KOPALNIA.svg','status':'w budowie' if obj.ready_at>game_now() else 'zniszczona' if obj.health<=0 else 'gotowa','refund':str(Decimal(MINE_RULES[obj.resource][2][obj.level-1]*1000000000)/4)}
     refund=Decimal(FACTORIES[obj.kind]['levels'][obj.level-1]['cost'] if category=='factory' else min(Decimal(POWER_PLANTS[obj.kind]['costs'][obj.level-1]),Decimal(obj.investment)))/4
     if category=='factory' and FACTORIES[obj.kind].get('on_demand'):
         # 13 Nov 2026: fabryka rakiet z głowicą nuklearną — budowa 31 dni, produkcja na zamówienie

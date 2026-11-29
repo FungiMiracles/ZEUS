@@ -16,6 +16,8 @@
     function unitRows(units,parent){
         for(const unit of UNITS){const row=make('div',null,'land-unit-row');row.append(icon(lw().icons[unit]),make('span',UNIT_LABELS[unit]),make('strong',api.number(units?.[unit]||0)));parent.append(row);}
     }
+    // 29 Nov 2026: prędkość przemarszu jak game.land_war.speed — 35 km/h × (1 + 4 × wozy ÷ żołnierze), najwyżej 120 km/h
+    function marchSpeed(units,speeds){const armored=Number(units.armored)||0,soldiers=Number(units.soldiers)||0;if(!armored)return speeds.foot;if(!soldiers)return speeds.max;return Math.min(speeds.max,Math.round(speeds.foot*(1+speeds.armoredFactor*armored/soldiers)));}
     function sum(rows){const total={soldiers:0,armored:0,tanks:0};for(const row of rows)for(const unit of UNITS)total[unit]+=row.units[unit]||0;return total;}
     const occupation=(kind,id)=>occupations.find(o=>o.status==='ACTIVE'&&o.kind===kind&&Number(kind==='base'?o.baseId:kind==='city'?o.cityId:o.regionId)===Number(id));
     function occupationLabel(o){const node=make('div',null,'land-occupied-label');node.append(make('span','Okupowane przez:'),flag(o.occupierId));return node;}
@@ -212,7 +214,7 @@
                 const extra=Number(settings.gdpPerCapita)*0.01;
                 const cost=UNITS.reduce((total,unit)=>total+units[unit]*(Number(settings.unitCosts[unit])+extra),0);
                 const info=routeInfo(routes[base.id],target,base),distance=info.distance;
-                const speed=units.armored>0?settings.speeds.armored:settings.speeds.foot;
+                const speed=marchSpeed(units,settings.speeds);
                 quote.replaceChildren(make('p',`Koszt przemarszu: ${money(cost)} (z budżetu sił zbrojnych).`),
                     make('p',`Droga lądowa: ${km(distance)} km · prędkość: ${speed} km/h Entendy${units.armored>0?' (z wozami opancerzonymi)':''} · czas przemarszu: ${(distance/speed).toLocaleString('pl-PL',{maximumFractionDigits:1})} godz. Entendy.`));
                 if(info.note)quote.append(info.note);
@@ -351,7 +353,7 @@
                 const extra=Number(settings.gdpPerCapita)*0.01;
                 const cost=UNITS.reduce((total,unit)=>total+units[unit]*(Number(settings.unitCosts[unit])+extra),0);
                 const info=routeInfo(route,target,base),distance=info.distance;
-                const speed=units.armored>0?settings.speeds.armored:settings.speeds.foot;
+                const speed=marchSpeed(units,settings.speeds);
                 quote.replaceChildren(make('p',`Koszt ${target.liberate?'wyzwolenia':recapture?'odbicia':'inwazji'}: ${money(cost)} (z budżetu sił zbrojnych).`),
                     make('p',`Na jednostkę: żołnierz ${money(Number(settings.unitCosts.soldiers)+extra)}, wóz opancerzony ${money(Number(settings.unitCosts.armored)+extra)}, czołg ${money(Number(settings.unitCosts.tanks)+extra)} (w tym PKB per capita × 0,01).`),
                     make('p',`Droga lądowa: ${km(distance)} km · prędkość: ${speed} km/h Entendy${units.armored>0?' (z wozami opancerzonymi)':''} · czas przemarszu: ${(distance/speed).toLocaleString('pl-PL',{maximumFractionDigits:1})} godz. Entendy.`));
@@ -514,7 +516,7 @@
                 const base=bases.find(b=>b.id===Number(source.value));
                 for(const unit of UNITS){inputs[unit].max=base?.garrison?.[unit]||0;if(Number(inputs[unit].value)>Number(inputs[unit].max))inputs[unit].value=inputs[unit].max;}
                 const units=Object.fromEntries(UNITS.map(unit=>[unit,Math.max(0,Number(inputs[unit].value)||0)]));
-                const kmh=units.armored>0?lw().speeds.armored:lw().speeds.foot;
+                const kmh=marchSpeed(units,lw().speeds);
                 const hit=base&&meeting(base.position,army,kmh);
                 quote.textContent=!base?'Wybierz bazę.':!hit?`Oddział z tej bazy (${kmh} km/h) nie zdąży dogonić armii przed jej dotarciem do celu.`
                     :`Dostępne w bazie: żołnierze ${api.number(base.garrison?.soldiers||0)}, wozy ${api.number(base.garrison?.armored||0)}, czołgi ${api.number(base.garrison?.tanks||0)}. Prędkość: ${kmh} km/h · droga do punktu spotkania: ${hit.km.toLocaleString('pl-PL',{maximumFractionDigits:1})} km · bitwa za ${hoursText(hit.hours)}.`;

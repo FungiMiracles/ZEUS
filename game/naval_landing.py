@@ -1,6 +1,6 @@
 """Desant wojsk z okrętu wojennego (administrator, 28 Nov 2026).
 
-- technologia „Desant wojsk” (naval_landing, 300 pkt, 7 dni Entendy, od bąbla „Okręt”) — gracze i PAGA2;
+- technologia „Desant wojsk” (naval_landing, 300 pkt, 30 dni Entendy — do 29 Nov 2026: 7 dni; od bąbla „Okręt”) — gracze i PAGA2;
 - okręty wojenne mają poziomy 1–3 (prędkość, ładowność, czas na morzu); ulepszenie z budżetu sił zbrojnych
   (poziom 2: 5 mld ROI, poziom 3: 15 mld ROI), tylko okręt stojący w bazie;
 - desant: wybrany okręt z bazy morskiej zabiera żołnierzy z tej bazy oraz czołgi i wozy opancerzone z wolnych zasobów

@@ -54,7 +54,7 @@ class TechnologyAndLevelTests(LandingFixture):
         from game.research import technology_layout
         rule = TECHNOLOGIES['naval_landing']
         self.assertEqual((rule['label'], rule['cost'], rule['parent'], rule['icon']), ('Desant wojsk', 300, 'warship', 'landing'))
-        self.assertEqual(DURATION_DAYS['naval_landing'], 7)
+        self.assertEqual(DURATION_DAYS['naval_landing'], 30)   # 29 Nov 2026 (było 7)
         self.assertIn('naval_landing', technology_layout()['positions'])
 
     def test_levels_speed_capacity_and_months(self):
@@ -144,7 +144,7 @@ class LandingTests(LandingFixture):
         army = db.session.scalar(select(LandArmy)); vessel = db.session.get(MilitaryVessel, vessel.id)
         self.assertEqual((vessel.status, vessel.landing_x), ('stationed', None))
         landed = NOW + timedelta(hours=2.1)
-        self.assertEqual((army.status, army.starts_at, army.arrives_at, army.speed_kmh), ('MARCHING', landed, landed + timedelta(hours=100 / 80), 80))
+        self.assertEqual((army.status, army.starts_at, army.arrives_at, army.speed_kmh), ('MARCHING', landed, landed + timedelta(hours=100 / 35), 35))   # 29 Nov 2026: 1000 żołnierzy i 2 wozy — 35 × (1 + 4 × 2/1000) ≈ 35 km/h (było 80)
         self.assertTrue(db.session.scalar(select(GameNotification).where(GameNotification.system_text.like('Desant:%'))))
 
     def test_return_with_troops_on_board_unloads_in_port(self):

@@ -20,7 +20,7 @@ _MAIN_COMMON = ('W sekcji „Badania i rozwój” kupuj punkty rozwoju i rozwiń
 # Klucz komunikatu: (endpoint ekranu, tytuł, treść)
 SECTIONS = {
     'research': ('game_research.page', 'Badania i rozwój',
-                 'Za 150 mln ROI możesz kupić 1 punkt rozwoju. Kup ich wystarczająco, by rozwijać poszczególne technologie.'),
+                 'Cena 1 punktu rozwoju zależy od PKB państwa (PKB × 0,00005, od 20 do 400 mln ROI) i obowiązuje przez cały kwartał. Kup ich wystarczająco, by rozwijać poszczególne technologie.'),
     'forum': ('game_forum.page', 'Forum międzynarodowe',
               'Publikuj posty na forum międzynarodowym. Państwa, które nie posiadają graczy również publikują swoje.'),
     'finance': ('game_finance.page', 'Podatki i budżet',

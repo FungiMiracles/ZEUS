@@ -387,4 +387,23 @@ def deliver_shipments(session,now,country_id=None):
         settle_industry(session,shipment.buyer_id,shipment.arrives_at)
         for code,quantity in sorted(shipment.cargo.items()):change_goods(session,shipment.buyer_id,code,quantity)
         shipment.delivered_at=shipment.arrives_at
+        notify_delivery(session,shipment)
     session.flush()
+
+
+ARRIVAL_VERBS={'sea':'dopłynął','land':'dojechał','air':'doleciał'}
+
+
+def notify_delivery(session,shipment):
+    """29 Nov 2026: powiadomienie kupującego o dostawie: „Transport {ilość i nazwa towaru} z {państwo sprzedające} dopłynął do
+    {miasto portowe}” (kolej — „dojechał do”, droga lotnicza — „doleciał do” miasta lotniska)."""
+    from game.forum_models import GameNotification
+    from game.paga_ai_actor import country_user_id
+    user=country_user_id(session,shipment.buyer_id)
+    if user is None:return
+    names={**dict(RESOURCES),**{code:label for code,(label,_) in GOODS.items()}};names[AMMUNITION]=AMMUNITION_LABEL
+    goods=', '.join(f"{quantity} {names.get(code,code)}" for code,quantity in sorted((shipment.cargo or {}).items()))
+    seller=session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==shipment.seller_id)) or 'nieznanego państwa'
+    city=session.scalar(select(Miasto.miasto_nazwa).where(Miasto.miasto_id==shipment.arrival_port_id)) or 'portu docelowego'
+    verb=ARRIVAL_VERBS.get(shipment.transport or 'sea','dopłynął')
+    session.add(GameNotification(user_id=user,notification_type='SYSTEM',created_at=utc_now(),system_text=f'Transport {goods} z {seller} {verb} do {city}'[:1000]))

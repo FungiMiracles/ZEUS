@@ -21,8 +21,7 @@ INTERCEPT='/game/obrona-panstwa/przechwycenie-armii'
 CITY_DEFENSE='/game/obrona-panstwa/obrona-miasta'
 CANCEL='/game/panel-wojenny/armia-ladowa/anuluj'
 UNITS=('soldiers','armored','tanks')
-WEIGHTS={'soldiers':1,'armored':3,'tanks':5}
-SPEED_FOOT,SPEED_ARMORED=50,80          # jak game.land_war.speed: wozy opancerzone w oddziale → 80 km/h
+from game.land_war import WEIGHTS,speed   # wagi jednostek i prędkość przemarszu — te same reguły co gra (29 Nov 2026)
 UNKNOWN_TRAINING=1.2                     # wyszkolenie wroga nieznane z naszych bitew → zapas ×1,2 (jak battle_estimate)
 ROUTE_DETOUR=1.25                        # droga lądowa zwykle dłuższa od odcinka prostego (gra liczy dokładnie)
 REACH_SAMPLES=24
@@ -41,9 +40,6 @@ def units_of(army):return {u:int((army.get('units') or {}).get(u,0) or 0) for u 
 
 
 def weighted(units):return sum(units.get(u,0)*WEIGHTS[u] for u in UNITS)
-
-
-def speed(units):return SPEED_ARMORED if units.get('armored') else SPEED_FOOT
 
 
 def position(army,moment):

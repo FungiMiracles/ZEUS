@@ -10,7 +10,8 @@
 - połączenia lotnicze tworzą się automatycznie między wszystkimi czynnymi lotniskami świata; właściciel lotniska może
   czasowo zawiesić połączenie z wybranym lotniskiem (odwracalne) — połączenie nie działa, gdy zawiesi je którakolwiek strona;
 - bonus budżetowy (game.finance_service.calculate_budget, w każdym cyklu): dla każdego czynnego połączenia, w którym
-  uczestniczy lotnisko państwa, (ludność miasta A + ludność miasta B) × 10 ROI; połączenia lotnisk innych państw nie
+  uczestniczy lotnisko państwa, (ludność miasta A + ludność miasta B) × PKB per capita państwa × 0,017 (od 29 Nov 2026;
+  wcześniej stałe 10 ROI od mieszkańca); połączenia lotnisk innych państw nie
   zwiększają budżetu państwa (każde połączenie liczone raz, także gdy oba lotniska należą do państwa);
 - handel: oferta „drogą lotniczą” wysyłana z lotniska sprzedającego do lotniska kupującego (samolot 1000 km/h, bez opłat);
 - nazwę lotniska właściciel może zmienić najwyżej raz na rok Entendy (rok od poprzedniej zmiany; nadanie przy budowie
@@ -37,7 +38,8 @@ TECHNOLOGY = 'air_transport'
 MIN_POPULATION = 100_000          # lotnisko w mieście powyżej 100 000 mieszkańców
 BUILD_DAYS = 14
 PRICE_PER_RESIDENT = Decimal('100')
-INCOME_PER_RESIDENT = Decimal('10')
+INCOME_PER_RESIDENT = Decimal('10')       # do 29 Nov 2026: stały dochód od mieszkańca na połączenie (zapas, gdy brak PKB per capita)
+INCOME_GDP_PC_RATE = Decimal('0.017')     # 29 Nov 2026: dochód od mieszkańca na połączenie = PKB per capita państwa × 0,017
 MATERIALS = {'kamien': 1400, 'zelazo': 200, 'chip_simple': 5}   # 22 Nov 2026: zamiast 5 chipów kerbitowych i 3 natsytowych
 MATERIAL_LABELS = {'kamien': 'Kamień', 'zelazo': 'Żelazo', 'chip_simple': 'Prosty chip', 'chip_kerbit': 'Chip kerbitowy', 'chip_natsyt': 'Chip natsytowy'}
 MATERIAL_ICONS = {'kamien': 'KAMIEŃ.svg', 'zelazo': 'ŻELAZO.svg', 'chip_simple': 'CHIP PROSTY.svg', 'chip_kerbit': 'CHIP KERBITOWY.svg', 'chip_natsyt': 'CHIP NATSYTOWY.svg'}
@@ -279,9 +281,17 @@ def _populations(session, city_ids):
     return {id: int(value or 0) for id, value in session.execute(select(Miasto.miasto_id, Miasto.miasto_populacja).where(Miasto.miasto_id.in_(list(city_ids))))}
 
 
-def route_bonus(population_a, population_b):
-    """(ludność A + ludność B) × 10 ROI za jedno czynne połączenie."""
-    return (Decimal(int(population_a or 0) + int(population_b or 0)) * INCOME_PER_RESIDENT).quantize(Decimal('.01'))
+def income_per_resident(session, country):
+    """29 Nov 2026: dochód od mieszkańca na jedno połączenie — PKB per capita państwa otrzymującego dochód × 0,017."""
+    gdp, population = session.execute(select(Panstwo.panstwo_PKB, Panstwo.panstwo_populacja).where(Panstwo.PANSTWO_ID == country)).one_or_none() or (None, None)
+    if not gdp or not population:
+        return Decimal(0)
+    return Decimal(int(gdp)) / Decimal(int(population)) * INCOME_GDP_PC_RATE
+
+
+def route_bonus(population_a, population_b, per_resident=INCOME_PER_RESIDENT):
+    """(ludność A + ludność B) × dochód od mieszkańca za jedno czynne połączenie."""
+    return (Decimal(int(population_a or 0) + int(population_b or 0)) * Decimal(per_resident)).quantize(Decimal('.01'))
 
 
 def income(session, country, now=None):
@@ -293,10 +303,11 @@ def income(session, country, now=None):
         return Decimal('0.00')
     own = set(controlled_ids(session, country)) or {country}
     population = _populations(session, {a.miasto_id for pair in pairs for a in pair})
+    rate = income_per_resident(session, country)
     total = Decimal('0.00')
     for a, b in pairs:
         if a.panstwo_id in own or b.panstwo_id in own:
-            total += route_bonus(population.get(a.miasto_id), population.get(b.miasto_id))
+            total += route_bonus(population.get(a.miasto_id), population.get(b.miasto_id), rate)
     return total
 
 
@@ -336,13 +347,14 @@ def airport_routes(session, airport, now=None, airports=None):
     from math import hypot
     km = calibration(session).km_per_unit
     working = operational(airport, now)
+    rate = income_per_resident(session, controller_id(session, airport.panstwo_id) or airport.panstwo_id)
     result = []
     for other in others:
         by_me, by_other = (airport.id, other.id) in rows, (other.id, airport.id) in rows
         result.append({'otherId': other.id, 'name': other.name, 'cityName': cities.get(other.miasto_id, ''), 'country': countries.get(other.panstwo_id, ''),
                        'countryId': other.panstwo_id, 'distanceKm': round(hypot(other.map_x - airport.map_x, other.map_y - airport.map_y) * km),
                        'suspendedByMe': by_me, 'suspendedByOther': by_other, 'active': working and not by_me and not by_other,
-                       'bonus': str(route_bonus(population.get(airport.miasto_id), population.get(other.miasto_id)))})
+                       'bonus': str(route_bonus(population.get(airport.miasto_id), population.get(other.miasto_id), rate))})
     return sorted(result, key=lambda r: (not r['active'], r['distanceKm']))
 
 
@@ -370,7 +382,7 @@ def state(session, country):
     budget = session.scalar(select(StateBudget).where(StateBudget.panstwo_id == country, StateBudget.game_year == year, StateBudget.period == period))
     funds = str(infrastructure_balance(session, budget)[1]) if budget else '0'
     return {'available': available, 'countryId': country, 'minPopulation': MIN_POPULATION, 'buildDays': BUILD_DAYS,
-            'pricePerResident': str(PRICE_PER_RESIDENT), 'incomePerResident': str(INCOME_PER_RESIDENT), 'nameMax': NAME_MAX,
+            'pricePerResident': str(PRICE_PER_RESIDENT), 'incomePerResident': str(income_per_resident(session, country).quantize(Decimal('.01'))), 'nameMax': NAME_MAX,
             'materials': materials_status(session, country), 'funds': funds, 'gameNow': now.isoformat() + 'Z',
             'cities': [{'id': c['id'], 'name': c['name'], 'population': c['population'], 'regionId': str(c['regionId']), 'point': c['point'],
                         'eligible': c['id'] in eligible, 'hasAirport': c['id'] in taken,

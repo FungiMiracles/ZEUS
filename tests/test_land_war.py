@@ -142,13 +142,18 @@ class InvasionTests(LandWarFixture):
         id=self.invade(soldiers=100,armored=0,tanks=2)
         army=self.army(id)
         # (10 000 + 10 000) × 100 + (50 000 + 10 000) × 2
-        self.assertEqual(army.cost,Decimal('2120000.00'));self.assertEqual(army.speed_kmh,50)
-        self.assertEqual(army.arrives_at,NOW+timedelta(hours=2));self.assertEqual(army.border_at,NOW+timedelta(hours=1))
+        # 29 Nov 2026: bez wozów 35 km/h (było 50) — 100 km drogi, granica w połowie
+        self.assertEqual(army.cost,Decimal('2120000.00'));self.assertEqual(army.speed_kmh,35)
+        self.assertEqual(army.arrives_at,NOW+timedelta(hours=100/35));self.assertEqual(army.border_at,NOW+timedelta(hours=50/35))
         db.session.expire_all();self.assertEqual(db.session.get(MilitaryBase,self.home.id).garrison,{'soldiers':4900,'armored':20,'tanks':8})
-        self.assertEqual(self.army(self.invade(soldiers=1,armored=1)).speed_kmh,80)
+        fast=self.army(self.invade(soldiers=1,armored=1));self.assertEqual(fast.speed_kmh,120)   # 35 × (1 + 4 × 1/1) = 175 → limit 120 km/h
+        self.assertEqual(land_war.speed({'soldiers':1000,'armored':50}),42)    # przykład administratora: +20% = 42 km/h
+        self.assertEqual(land_war.speed({'soldiers':1000,'armored':10}),36)    # 35 × 1,04 = 36,4 → 36 km/h
+        self.assertEqual(land_war.speed({'soldiers':0,'armored':1,'tanks':5}),120)   # same pojazdy — 120 km/h
+        self.assertEqual(land_war.speed({'soldiers':500,'tanks':50}),35)       # czołgi nie zmieniają prędkości
         from game.military_service import military_budget
         _,total,available=military_budget(db.session,1);self.assertLessEqual(available,total-army.cost)
-        self.now=NOW+timedelta(minutes=61)
+        self.now=NOW+timedelta(minutes=87)   # granica po 50 km przy 35 km/h (≈ 86 min)
         from sqlalchemy.orm import Session
         with Session(db.engine) as session,session.begin():land_war.complete_marches(session,self.now)
         self.assertTrue(self.army(id).border_notified)
@@ -176,15 +181,16 @@ class InvasionTests(LandWarFixture):
         self.assertEqual((occupation.base_id,occupation.occupier_id,occupation.owner_id,occupation.status),(self.enemy.id,1,2,'ACTIVE'))
 
     def test_weights_and_defeat_loses_everything(self):
-        # 10 tanks × 5 × 3.0 = 150 vs 500 soldiers × 7.0 = 3500 -> attacker destroyed, nothing returns.
-        id=self.invade(tanks=10)
+        # 29 Nov 2026: czołg = 100 żołnierzy (było 5): 7 tanks × 100 × 3.0 = 2100 (×1.5 = 3150) vs 500 soldiers × 7.0 = 3500 -> attacker destroyed.
+        id=self.invade(tanks=7)
         army=self.arrive(id,[0.5,0.0])
         self.assertEqual((army.status,army.tanks,army.battle['result']),('DESTROYED',0,'DEFENDER_WON'))
-        self.assertEqual(army.battle['attacker']['strength'],150.0)
-        db.session.expire_all();self.assertEqual(db.session.query(Wojsko).filter_by(panstwo_id=1).one().czolgi_ilosc,490)
-        self.assertEqual(db.session.get(MilitaryBase,self.home.id).garrison['tanks'],0)
-        # Defenders lose in proportion 225/3500 of their units.
-        self.assertEqual(db.session.get(MilitaryBase,self.enemy.id).garrison['soldiers'],500-round(500*225/3500))
+        self.assertEqual(army.battle['attacker']['strength'],2100.0)
+        db.session.expire_all();self.assertEqual(db.session.query(Wojsko).filter_by(panstwo_id=1).one().czolgi_ilosc,493)
+        self.assertEqual(db.session.get(MilitaryBase,self.home.id).garrison['tanks'],3)
+        # Defenders lose in proportion 3150/3500 of their units.
+        self.assertEqual(db.session.get(MilitaryBase,self.enemy.id).garrison['soldiers'],500-round(500*3150/3500))
+        self.assertEqual(land_war.WEIGHTS,{'soldiers':1,'armored':50,'tanks':100})
 
     def test_tie_goes_to_the_defender(self):
         self.enemy.garrison={'soldiers':300};db.session.add(self.enemy)
@@ -526,7 +532,7 @@ class InterfaceTests(LandWarFixture):
         for needle in ('"landWar"','INWAZJA.svg','MIASTO.svg','game_land_war.js','land-war-occupations'):self.assertIn(needle,text)
         self.invade(soldiers=10)
         state=self.client.get('/game/panel-wojenny/stan').get_json()
-        self.assertEqual(state['armies'][0]['status'],'MARCHING');self.assertEqual(state['armies'][0]['speedKmh'],50)
+        self.assertEqual(state['armies'][0]['status'],'MARCHING');self.assertEqual(state['armies'][0]['speedKmh'],35)   # 29 Nov 2026: marsz pieszy 35 km/h (było 50)
         self.assertEqual(self.client.post('/game/panel-wojenny/armia-ladowa',json={}).status_code,403)
 
     def test_occupied_region_red_grid_and_city_base_filter(self):

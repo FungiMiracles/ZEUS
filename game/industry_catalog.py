@@ -6,7 +6,7 @@ def tech(code,label,cost,parent,branch,icon='research',requires=None):
 tech('method','Metoda badawcza',25,None,'method')
 for code,label,cost,parent,icon in [
 ('arms_industry','Krajowy przemysł zbrojeniowy',25,'method','army'),('short_missiles','Rakiety krótkiego zasięgu',100,'arms_industry','missile_launcher'),('interceptor_ammo','Amunicja przeciwrakietowa',20,'arms_industry','ammo'),('medium_missiles','Rakiety średniego zasięgu',200,'short_missiles','missile_launcher'),('long_missiles','Rakiety dalekiego zasięgu',350,'medium_missiles','missile_launcher'),('drones','Drony',40,'arms_industry','drone'),('fighters','Myśliwce',120,'drones','army'),('armored','Wozy opancerzone',65,'arms_industry','armored_vehicle'),('tanks','Czołgi',100,'armored','tank'),('warship','Okręt',120,'arms_industry','warship'),('submarine','Okręt podwodny',250,'warship','submarine'),('carrier','Lotniskowiec',400,'warship','aircraft_carrier')]:tech(code,label,cost,parent,'military',icon)
-# Desant wojsk (administrator, 28 Nov 2026): bąbel odchodzący od „Okrętu”; 300 pkt, 7 dni Entendy. Umożliwia desant z okrętu
+# Desant wojsk (administrator, 28 Nov 2026): bąbel odchodzący od „Okrętu”; 300 pkt, 30 dni Entendy (do 29 Nov 2026: 7 dni). Umożliwia desant z okrętu
 # wojennego na terytorium państwa, z którym trwa wojna (game.naval_landing).
 tech('naval_landing','Desant wojsk',300,'warship','military','landing')
 tech('mining_industry','Krajowy przemysł wydobywczy',25,'method','mining','mine')
@@ -16,7 +16,7 @@ tech('it_industry','Krajowy przemysł IT',30,'method','it','computer');parent='i
 for code,label,cost in [('simple','Chip prosty',100),('kerbit','Chip kerbitowy',200),('natsyt','Chip natsytowy',300),('cemium_i','Chip cemium I',700),('cemium_ii','Chip cemium II',1000)]:
     tech('chip_'+code,label,cost,parent,'it','computer');parent='chip_'+code
 # Radar reconnaissance (administrator, 11 Nov 2026): branches off the natsyt chip; unlocks radars on the defence map.
-tech('radar','Rozpoznanie radarowe',600,'chip_natsyt','it','radar')
+tech('radar','Rozpoznanie radarowe',400,'chip_natsyt','it','radar')   # 29 Nov 2026: 400 pkt (było 600)
 # Satelita szpiegowski (administrator, 26 Nov 2026): bąbel odchodzący od chipu cemium I (wcześniej od rozpoznania radarowego); 900 pkt, 60 dni Entendy.
 # Umożliwia budowę fabryki satelitów (Infrastruktura) i wynoszenie satelitów na orbitę z bazy lotniczej (game.satellites).
 tech('spy_satellite','Satelita szpiegowski',900,'chip_cemium_i','it','satellite')
@@ -82,6 +82,11 @@ for key,description in TECHNOLOGY_DESCRIPTIONS.items():TECHNOLOGIES[key]['descri
 
 MINE_RULES={
 'wegiel_kamienny':('Kopalnia węgla kamiennego','mine_coal',[2,4,6],[1,3,5],5),'ropa_naftowa':('Szyb naftowy','mine_oil',[8,12,16],[1,3,5],12),'zloto':('Kopalnia złota','mine_surface',[3,5,7],[1,3,5],2),'srebro':('Kopalnia srebra','mine_surface',[3,5,7],[1,3,5],2),'kamien':('Kopalnia kamienia','mine_surface',[1,2,3],[3,6,9],2),'natsyt':('Kopalnia natsytu','mine_natsyt',[6,12,18],[1,3,5],7),'kerbit':('Kopalnia kerbitu','mine_kerbit',[8,14,21],[1,3,5],6),'cemium':('Kopalnia cemium','mine_cemium',[12,24,32],[1,3,5],'month'),'zelazo':('Kopalnia żelaza','mine_iron',[3,4,6],[1,3,5],5),'uran':('Kopalnia uranu','mine_uranium',[20,25,35],[1,3,5],14)}
+# 29 Nov 2026 (administrator): czas budowy i rozbudowy kopalni i elektrowni — 1 dzień Entendy na każdy 1 mld ROI kosztu
+# danego poziomu (kopalnia węgla 2 dni, cemium 12 dni, uranu 20 dni; rozbudowa — według kosztu kolejnego poziomu).
+# Ostatnie pole MINE_RULES (czas budowy w dniach) wynika z kosztu poziomu 1; wcześniej było ustalone osobno (np. węgiel 5 dni, cemium miesiąc).
+def build_days(cost_roi):return float(cost_roi)/1e9
+MINE_RULES={code:(label,tech,costs,outputs,costs[0]) for code,(label,tech,costs,outputs,_old_days) in MINE_RULES.items()}
 GOODS={code:(label,file+'.svg') for code,label,file in [('chip_simple','Prosty chip','CHIP PROSTY'),('chip_kerbit','Chip kerbitowy','CHIP KERBITOWY'),('chip_natsyt','Chip natsytowy','CHIP NATSYTOWY'),('chip_cemium_i','Chip cemium I','CHIP CEMIUM I'),('chip_cemium_ii','Chip cemium II','CHIP CEMIUM II'),('tanks','Czołgi','CZOŁG'),('fighters','Myśliwce','MYŚLIWIEC'),('armored','Wozy opancerzone','WÓZ OPANCERZONY'),('drones','Drony','DRON'),('short_missiles','Rakiety krótkiego zasięgu','WYRZUTNIA RAKIET'),('medium_missiles','Rakiety średniego zasięgu','WYRZUTNIA RAKIET'),('long_missiles','Rakiety dalekiego zasięgu','WYRZUTNIA RAKIET')]}
 ARMY_GOODS=dict(tanks='czolgi_ilosc',fighters='mysliwce_ilosc',armored='wozy_opancerzone_ilosc',drones='drony_ilosc',short_missiles='rakiety_krotkiego_zasiegu',medium_missiles='rakiety_sredniego_zasiegu',long_missiles='rakiety_dalekiego_zasiegu',warships='okrety_wojenne_ilosc',submarines='okrety_podwodne_ilosc',carriers='lotniskowce_ilosc')
 FACTORIES={}

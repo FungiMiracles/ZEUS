@@ -194,7 +194,7 @@ def nuclear_strike_options(ctx,forces,screen,config,enemies):
 
 DEFEAT_MARGIN=.3        # o tyle rośnie wymagana przewaga po każdej porażce o ten sam cel
 MAX_MARGIN=3.0
-MIN_LAND_FORCE=500       # 22 Nov 2026: najmniejsza wysyłana siła (żołnierze + 3×wozy + 5×czołgi), gdy cel jest prawie bez obrony
+MIN_LAND_FORCE=500       # 22 Nov 2026: najmniejsza wysyłana siła ważona (game.land_war.WEIGHTS; od 29 Nov 2026: wóz = 50, czołg = 100 żołnierzy), gdy cel jest prawie bez obrony
 BATTLE_MEMORY_DAYS=90
 
 

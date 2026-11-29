@@ -49,7 +49,7 @@ def build_options(ctx, screen):
     if cost <= 0 or cost > available * .6:
         return []
     others = max(0, int(screen.get('worldAirports') or 0) - sum(1 for a in airports if a.get('operational')))
-    income = others * int(city.get('population') or 0) * float(screen.get('incomePerResident') or 10)
+    income = others * int(city.get('population') or 0) * float(screen.get('incomePerResident') if screen.get('incomePerResident') is not None else 10)   # 29 Nov 2026: PKB per capita × 0,017
     conservatism = ctx.traits.get('fiscal_conservatism', 50)
     trade = trade_factor(ctx)
     limit = MAX_PAYBACK_CYCLES * (1.5 - conservatism / 100) * trade

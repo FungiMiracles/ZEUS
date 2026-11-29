@@ -372,7 +372,7 @@ class AiTests(unittest.TestCase):
         db.session.execute(text("INSERT INTO game_state_budget_allocations(id,budget_id,category_code,amount) VALUES(99,1,'research',1000000000)"));db.session.commit()
         self.assertEqual(self.call('game_research.change:POST',{'action':'buy','count':1})['status'],400)
         self.assertEqual(self.call('game_research.state:GET')['status'],200)
-        with patch('game.research_service.POINT_PRICE',400000001):
+        with patch('game.research_pricing.point_price',return_value=400000001):   # 29 Nov 2026: cena z PKB — zmiana po odczycie ekranu
             self.assertEqual(self.call('game_research.change:POST',{'action':'buy','count':1})['status'],400)
         self.assertEqual(db.session.query(ResearchExpense).count(),0)
         self.assertEqual(self.call('game_research.change:POST',{'action':'buy','count':1,'expected_point_price':400000000})['status'],400)

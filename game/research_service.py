@@ -12,7 +12,7 @@ from game.admin_finance import request_key
 from game.military_service import natural
 from game.research_models import ResearchAccount,ResearchExpense,ResearchInvestment,AmmunitionFactory
 
-POINT_PRICE=150000000   # 13 Nov 2026: cena 1 punktu rozwoju obniżona z 400 do 150 mln ROI (liczby punktów technologii bez zmian)
+POINT_PRICE=150000000   # 13 Nov 2026: 150 mln ROI; od 29 Nov 2026 cena referencyjna (granice cen w handlu) — cena zakupu zależy od PKB państwa (game.research_pricing)
 FACTORY_PRICE=2000000000
 from game.industry_catalog import TECHNOLOGIES
 LEVELS={key:[rule['cost']] for key,rule in TECHNOLOGIES.items()}
@@ -67,12 +67,15 @@ def change_research(user_id,data):
         session.scalar(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID==country).with_for_update())
         account=account_for(session,country)
         if action=='buy':
-            count=natural(data.get('count'),'Punkty rozwoju',1);cost=Decimal(count)*POINT_PRICE
+            # 29 Nov 2026: cena punktu zależna od PKB państwa, stała w kwartale rozliczeniowym (game.research_pricing)
+            from game.research_pricing import point_price
+            price=point_price(session,country)
+            count=natural(data.get('count'),'Punkty rozwoju',1);cost=Decimal(count)*price
             existing=session.scalar(select(ResearchExpense).where(ResearchExpense.panstwo_id==country,ResearchExpense.request_id==key))
             if existing:
                 if existing.points!=count:raise FinanceConflict('Identyfikator zakupu został już użyty.')
                 return
-            if data.get('expected_point_price')!=POINT_PRICE:raise FinanceConflict('Cena punktu rozwoju zmieniła się. Odśwież stronę przed zakupem.')
+            if data.get('expected_point_price')!=price:raise FinanceConflict('Cena punktu rozwoju zmieniła się. Odśwież stronę przed zakupem.')
             if account.points+count>9223372036854775807:raise FinanceError('Przekroczony limit punktów.')
             budget=budget_for(session,country,'research',cost)
             account.points+=count;session.add(ResearchExpense(panstwo_id=country,budget_id=budget.id,amount=cost,points=count,request_id=key))

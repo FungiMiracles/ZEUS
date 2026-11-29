@@ -49,13 +49,13 @@ class ForeignMiningTests(CommerceFixture):
         self.assertEqual(db.session.scalar(select(MiningExpense.amount).where(MiningExpense.mine_id==mid)),4000000000)
         self.assertEqual(db.session.scalar(select(IndustryMovement.amount).where(IndustryMovement.panstwo_id==2)),-2000000000)
         self.assertEqual(mine.pollution_points,2)
-        extract_country(db.session,1,NOW+timedelta(days=6));db.session.commit()
-        self.assertEqual(db.session.get(ResourceStock,(1,'wegiel_kamienny')).quantity,21)
+        extract_country(db.session,1,NOW+timedelta(days=4));db.session.commit()
+        self.assertEqual(db.session.get(ResourceStock,(1,'wegiel_kamienny')).quantity,22)   # 29 Nov 2026: budowa 2 dni (koszt 2 mld; było 5) — 2 dni wydobycia
         self.assertFalse(host_may_remove(db.session,mine,2,mine.ready_at+timedelta(days=180)-timedelta(seconds=1)))
         self.assertTrue(host_may_remove(db.session,mine,2,mine.ready_at+timedelta(days=180)))
-        seize(db.session,1,3,NOW+timedelta(days=6));db.session.commit()
+        seize(db.session,1,3,NOW+timedelta(days=4));db.session.commit()
         self.assertEqual(mine.panstwo_id,3)
-        extract_country(db.session,3,NOW+timedelta(days=7));db.session.commit()
+        extract_country(db.session,3,NOW+timedelta(days=5));db.session.commit()
         self.assertEqual(db.session.get(ResourceStock,(3,'wegiel_kamienny')).quantity,1)
 
     def test_request_requires_successful_resource_report(self):
