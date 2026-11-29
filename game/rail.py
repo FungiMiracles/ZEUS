@@ -621,9 +621,12 @@ def state(session, country):
     budget = session.scalar(select(StateBudget).where(StateBudget.panstwo_id == country, StateBudget.game_year == year, StateBudget.period == period))
     funds = str(infrastructure_balance(session, budget)[1]) if budget else '0'
     countries = dict(session.execute(select(Panstwo.PANSTWO_ID, Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID.in_(list(near | {country})))).all())
+    from game.paga_ai_actor import country_user_id
     return {'available': available, 'countryId': country, 'pricePerKm': str(PRICE_PER_KM), 'kmPerDay': KM_PER_DAY,
             'cities': [{**city, 'own': city['countryId'] == country} for city in cities.values()],
             'countries': {str(k): v for k, v in countries.items()}, 'neighbors': sorted(near),
+            # 29 Nov 2026: sąsiedzi, którzy mogą przyjąć współfinansowanie (gracz albo tożsamość PAGA) — jak przy zatwierdzeniu wniosku
+            'cofinanceNeighbors': sorted(n for n in near if country_user_id(session, n) is not None),
             'lines': [line_data(session, line, country, names) for line in lines],
             'connectedPopulation': connected, 'networkCities': sorted(network_cities), 'railInfrastructure': str(infrastructure),
             'bonus': str(bonus(data['gdp'], data['population'], weighted, infrastructure)),

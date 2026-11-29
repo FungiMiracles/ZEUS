@@ -265,6 +265,9 @@ class Paga2RailTests(unittest.TestCase):
         self.assertTrue(option.payload['fast_payback'], 'gain 1 MLD per cycle, own share 2 MLD — payback 2 cycles')
         screen['lines'] = [{'own': True, 'partnerId': 1, 'status': 'PENDING'}]
         self.assertEqual(international_options(ctx, screen), [], 'one pending request at a time')
+        # 29 Nov 2026: sąsiad bez gracza i bez PAGA nie może przyjąć współfinansowania (gra odrzucała 1848 takich wniosków w 3 dni)
+        screen['lines'] = []; screen['cofinanceNeighbors'] = [3]
+        self.assertEqual(international_options(ctx, screen), [])
 
     def test_fast_payback_transport_ignores_per_action_limit(self):
         from game.paga2.scoring import Option, check_resources

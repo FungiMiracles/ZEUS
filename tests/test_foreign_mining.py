@@ -97,6 +97,20 @@ class ForeignMiningTests(CommerceFixture):
         flight=db.session.scalar(select(MilitaryFlight).where(MilitaryFlight.target_mine_id==mid))
         self.assertEqual(flight.target_country_id,2)
 
+    def test_request_only_to_host_that_can_answer(self):
+        # 29 Nov 2026: Sajstan 933× wnioskował o wydobycie w państwie bez gracza i bez autonomii PAGA — gra odrzucała wniosek.
+        from game.foreign_mining import map_regions
+        from game.intelligence_models import IntelligenceMission,IntelligenceAgent
+        from game.models import GamePlayerCountry
+        from sqlalchemy import delete
+        db.session.get(Region,1).panstwo_id=2
+        db.session.add(IntelligenceAgent(id=778,panstwo_id=1,level=1));db.session.flush()
+        db.session.add(IntelligenceMission(panstwo_id=1,agent_id=778,region_id=1,target_country_id=2,region_name='Region',kind='resources',starts_at=NOW-timedelta(days=8),ends_at=NOW-timedelta(days=1),completed_at=NOW,success=True,report={'entries':[]}))
+        db.session.commit()
+        self.assertTrue(map_regions(db.session,1)['1']['canRequest'])
+        db.session.execute(delete(GamePlayerCountry).where(GamePlayerCountry.panstwo_id==2));db.session.commit()
+        self.assertFalse(map_regions(db.session,1)['1']['canRequest'])
+
     def test_map_preserves_region_without_sovereign_host(self):
         from models import Panstwo
         from game.foreign_mining import map_regions,eligible

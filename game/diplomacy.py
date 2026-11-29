@@ -151,6 +151,7 @@ def page():
             "canWar": war_allowed,
             "pact": pact, "canWorsen": can_worsen,
             "canNegotiate": state == state_ids["wojnakinetyczna"],
+            "canPeace": state in (state_ids["wojnakinetyczna"], state_ids["zawieszeniebroni"]),   # 29 Nov 2026: pokój także w rozejmie
             "joinWars": join_wars,
             "peaceGraceUntil": grace_until.strftime('%d.%m.%Y %H:%M') if grace_until is not None else None,
             "ceasefireUntil": ceasefire_until.strftime('%d.%m.%Y %H:%M') if ceasefire_until is not None else None,

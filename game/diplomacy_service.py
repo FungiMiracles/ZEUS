@@ -211,7 +211,7 @@ def improvement_lock_message(until):
 def peace_grace_map(session,country_id,now):
     """{państwo: koniec karencji (czas Entendy)} dla pokojów zawartych z państwem country_id w ostatnich
     PEACE_GRACE_DAYS dniach Entendy. Zawarcie pokoju = wpis audytu ze stanem „pokój” bezpośrednio po wpisie
-    ze stanem „wojna kinetyczna” dla tej samej pary państw."""
+    ze stanem „wojna kinetyczna” albo „zawieszenie broni” dla tej samej pary państw."""
     if now is None:return {}
     _,states,_=dictionaries(session)
     since=now-timedelta(days=PEACE_GRACE_DAYS)
@@ -221,7 +221,7 @@ def peace_grace_map(session,country_id,now):
     result={}
     for id,a,b,signed in rows:
         previous=session.scalar(select(AudytStosunki.stan_id).where(AudytStosunki.panstwo_id==a,AudytStosunki.panstwo_id2==b,AudytStosunki.id<id).order_by(AudytStosunki.id.desc()).limit(1))
-        if previous!=states['wojnakinetyczna']:continue
+        if previous not in (states['wojnakinetyczna'],states['zawieszeniebroni']):continue   # 29 Nov 2026: pokój po zawieszeniu broni też daje karencję
         other=b if a==country_id else a;until=signed+timedelta(days=PEACE_GRACE_DAYS)
         if now<until and until>result.get(other,until-timedelta(seconds=1)):result[other]=until
     return result
@@ -328,7 +328,10 @@ def create_action(session,source,target,kind,proposed,now,*,sender_user_id=None,
     if kind=='WAR' and not can_declare_war(relations.get(relation),state,states['wojnakinetyczna']):raise DiplomacyError('Wojnę można wypowiedzieć tylko przy relacjach: złe, napięte, wrogie lub egzystencjalnie wrogie, jeśli wojna kinetyczna jeszcze nie trwa.')
     if kind=='WAR' and (until:=peace_grace_until(session,source,target,now)):raise DiplomacyError(grace_message(until))
     if kind=='WAR' and (until:=ceasefire_until(session,source,target,now)):raise DiplomacyError(ceasefire_message(until))
-    if kind in ('PEACE','CEASEFIRE') and state!=states['wojnakinetyczna']:raise DiplomacyError('Ta propozycja wymaga trwającej wojny kinetycznej.')
+    # 29 Nov 2026: pokój można zaproponować także w stanie zawieszenia broni (trwającego lub wygasłego) — wcześniej po rozejmie
+    # nie było drogi do pokoju, a tylko pokój kończy okupację (Sorchenian–Mostol od 3001). Zawieszenie broni — tylko w czasie wojny.
+    if kind=='PEACE' and state not in (states['wojnakinetyczna'],states['zawieszeniebroni']):raise DiplomacyError('Pokój można zaproponować tylko w czasie wojny kinetycznej albo zawieszenia broni.')
+    if kind=='CEASEFIRE' and state!=states['wojnakinetyczna']:raise DiplomacyError('Ta propozycja wymaga trwającej wojny kinetycznej.')
     if kind=='RELATION' and (proposed not in relations or proposed==relation):raise DiplomacyError('Wybierz inną, prawidłową relację.',400)
     if kind=='JOIN_WAR':
         if normalized(relations.get(relation) or '') not in JOIN_RELATIONS:raise DiplomacyError('O dołączenie do wojny można prosić tylko sojusznika lub partnera strategicznego.')

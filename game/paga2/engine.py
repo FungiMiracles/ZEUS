@@ -21,6 +21,7 @@ from game.paga2.scoring import Option,score,check_resources,limits
 
 MODES=('CYCLIC','IMMEDIATE','BUDGET')
 MIN_SCORE=50.0
+MAX_FAILED_ATTEMPTS=3   # 29 Nov 2026: nieudane próby na przebieg poza limitem działań
 
 
 @dataclass(frozen=True)
@@ -181,8 +182,15 @@ def run(app,country_id,mode,trigger,*,request_key=None,triggers=None,adapters=No
                 app.logger.exception('PAGA2: adapter %s państwa %s',adapter.name,country_id)
                 ctx.errors.append(f'{adapter.name}: {type(error).__name__}: {error}'[:300])
         for option in options:score(option,ctx)
+        # 29 Nov 2026: operacje niedawno odrzucone przez grę czekają (przerwa rośnie z liczbą odrzuceń) — bez ponawiania co przebieg.
+        from game.paga2 import rejections
+        try:rejected=rejections.load(country_id,ctx.now)
+        except Exception as error:
+            rejected={};ctx.errors.append(f'pamięć odrzuceń: {type(error).__name__}: {error}'[:300])
         for option in options:
             if option.passive:option.feasible=True;continue
+            reason=rejections.blocked(rejected,option.key,ctx.now)
+            if reason is not None:option.feasible=False;option.blocked=reason;continue
             reason=check_resources(option,ctx)
             adapter=owners[option.key]
             if reason is None and adapter.check is not None:
@@ -214,13 +222,17 @@ def run(app,country_id,mode,trigger,*,request_key=None,triggers=None,adapters=No
         for option in sorted((o for o in options if o.payload.get('required') and o.feasible and not o.passive),key=lambda o:-o.score):
             if option.payload.get('group') in blocked_groups:continue
             attempt(option)
-        for _ in range(ctx.max_actions()):
+        # 29 Nov 2026: odrzucona przez grę próba nie zajmuje miejsca w limicie działań (najwyżej MAX_FAILED_ATTEMPTS nieudanych prób na przebieg).
+        failures=0
+        while len([o for o in executed if not o.payload.get('required')])<ctx.max_actions() and failures<MAX_FAILED_ATTEMPTS:
             pool=[o for o in options if not o.passive and o.feasible and not o.chosen and o.result is None and not o.payload.get('required')
                   and o.score>ctx.threshold(passive) and o.payload.get('group') not in blocked_groups]
             if not pool:break
             key,drawn=_choose(country_id,pool,request_key)
             randomized=randomized or drawn
-            attempt(next(o for o in pool if o.key==key))
+            chosen=next(o for o in pool if o.key==key)
+            attempt(chosen)
+            if not chosen.chosen:failures+=1
         if not executed and not attempted:passive.chosen=True
         status='EXECUTED' if executed else 'REJECTED' if attempted else 'PASSIVE'
         lead=(executed or attempted or [passive])[0]

@@ -326,7 +326,12 @@ def land_options(ctx,forces,screen,config,enemies,recapture_targets):
     for id,city in (config.get('cities') or {}).items():
         if ('city',int(id)) in held:continue
         if city.get('countryId') in enemies&neighbors and city.get('point'):targets.append(('city',int(id),city['point'],city['countryId'],None,False))
-    targets+=recapture_targets
+    # 29 Nov 2026: odbicie obiektu z rąk państwa, z którym nie trwa wojna, wznawia wojnę (atak ze zgodą declare_war) — to osobna
+    # decyzja (WAR_RESUME), niedozwolona przy trwającym zawieszeniu broni lub karencji po pokoju (gra i tak by ją odrzuciła)
+    # ani wobec państwa bez suwerenności. Wcześniej odbicie bez wojny było ponawiane setki razy i odrzucane przez grę.
+    locked=peace_grace(ctx)
+    gone=without_sovereignty(ctx,{item[3] for item in recapture_targets if item[3] not in enemies})
+    targets+=[item for item in recapture_targets if item[3] in enemies or (item[3] not in locked and item[3] not in gone)]
     # 26 Nov 2026: cele bez trasy lądowej z żadnej bliskiej bazy (np. za morzem) są pomijane — wcześniej PAGA2 setki razy
     # ponawiała najazd, który gra odrzucała („trasa przemarszu przecina morze lub ocean”), a plany takich celów są zamykane.
     reach={(kind,id):land_base_for(ctx,bases,point,owner) for kind,id,point,owner,*_ in targets}
@@ -368,6 +373,9 @@ def land_options(ctx,forces,screen,config,enemies,recapture_targets):
         if not any(units.values()):continue
         cost=float(sum(UNIT_COST[u]*units[u] for u in WEIGHTS))
         distance=km(ctx,[base.map_x,base.map_y],point) or 0
+        if recapture and owner not in enemies:
+            options.append(resume_option(ctx,kind,id,owner,base,distance,ours,required,cost,units,plan))
+            continue
         options.append(Option(key=f'war:land:{kind}:{id}',domain='war',action='RECAPTURE' if recapture else 'LAND_ATTACK',label=f'{label} ({distance:.0f} km)',
                               target=owner,stance='hostile',cost=cost,sector='armed_forces',
                               effects={'defensive_army':1.0,'conquest':.3} if recapture else {'conquest':1.0,'offensive_army':.8},
@@ -377,6 +385,34 @@ def land_options(ctx,forces,screen,config,enemies,recapture_targets):
                               notes=[f'Siła własna {ours:,.0f} wobec szacowanej obrony {defense:,.0f} (wymagany margines ×{margin:.2f}, porażki: {defeats}).'.replace(',',' ')],
                               payload={'target_kind':kind,'target_id':id,'source_base_id':base.id,**units,'group':'war:land','plan_id':plan}))
     return options
+
+
+def without_sovereignty(ctx,countries):
+    """Państwa spośród `countries`, które utraciły suwerenność (błąd odczytu = brak wiedzy, decyzję zostawiamy grze)."""
+    if not countries:return set()
+    try:
+        from game.sovereignty import lost
+        with Session(db.engine) as session:return {other for other in countries if lost(session,other) is not None}
+    except Exception:return set()
+
+
+def resume_option(ctx,kind,id,owner,base,distance,ours,required,cost,units,plan):
+    """29 Nov 2026: wznowienie wojny z okupantem atakiem na nasze okupowane miasto lub bazę (np. po wygaśnięciu zawieszenia
+    broni). Gra wypowiada wojnę automatycznie (zgoda declare_war), więc ocena łączy odbicie z wypowiedzeniem wojny:
+    mściwość i militaryzm sprzyjają, ugodowość i cierpliwość zniechęcają, odstraszenie po ciężkiej wojnie obniża ocenę."""
+    from game.paga2.war_losses import deterrence_map
+    deterred=min(12.0,deterrence_map(ctx).get(owner,0.0))
+    notes=[f'Państwo {owner} okupuje nasz obiekt, a wojna z nim nie trwa — atak automatycznie wypowie mu wojnę.',
+           f'Siła własna {ours:,.0f} wobec wymaganej {required:,.0f}.'.replace(',',' ')]
+    if deterred:notes.append(f'Odstraszenie: pokój po ciężkiej wojnie z tym państwem lub jego sojusznikiem (−{deterred:.1f}).')
+    return Option(key=f'war:resume:{kind}:{id}',domain='war',action='WAR_RESUME',
+                  label=f'Wznowienie wojny z państwem {owner}: odbicie {kind} #{id} z bazy #{base.id} ({distance:.0f} km)',
+                  target=owner,stance='hostile',cost=cost,sector='armed_forces',
+                  effects={'defensive_army':.8,'conquest':.3,'welfare':-.4,'financial_stability':-.4,'trade':-.3},
+                  traits={'revenge':.8,'militarism':.6,'loss_tolerance':.3,'agreeableness':-.6,'strategic_patience':-.4,'predictability':-.2},
+                  categories={'imperialist':.5,'hegemonic':.3,'isolationist':-.3,'welfare':-.4},
+                  base=-2.0+min(8.0,4*(ours/max(1,required)-1))+(4.0 if plan else 0)-deterred,risk=.35,notes=notes,
+                  payload={'target_kind':kind,'target_id':id,'source_base_id':base.id,**units,'declare_war':True,'group':'war:land','plan_id':plan})
 
 
 LANDING_TARGETS=3        # 28 Nov 2026: celów desantu ocenianych na przebieg (najbliższe bazie morskiej)
@@ -917,7 +953,7 @@ def execute(ctx,option):
         status,data=ctx.call(DECLARE,form={'kind':'WAR','target_id':str(p['target_id'])})
     elif option.action.startswith('STRIKE_') or option.action=='NUCLEAR_STRIKE':
         status,data=ctx.call(ORDER,json=p)
-    elif option.action in ('LAND_ATTACK','RECAPTURE'):
+    elif option.action in ('LAND_ATTACK','RECAPTURE','WAR_RESUME'):
         status,data=ctx.call(INVASION,json={**p,'request_id':rid(ctx,option)})
         if status<400 and option.payload.get('plan_id'):update_plan(option.payload['plan_id'],[],status='DONE',reason='Armia gotowa — atak wysłany.')
         if status<400:ctx._battles=None
@@ -937,7 +973,7 @@ def execute(ctx,option):
                            assessment={**((plan.assessment if plan else None) or {}),'ops_seen':plan.operations if plan else 0},
                            note='Wypowiedzenie wojny — pierwsza operacja przy najbliższej reakcji doraźnej.',now=ctx.now)
             ctx._war_plans=None
-        elif option.action.startswith('STRIKE_') or option.action in ('NUCLEAR_STRIKE','LAND_ATTACK','RECAPTURE'):
+        elif option.action.startswith('STRIKE_') or option.action in ('NUCLEAR_STRIKE','LAND_ATTACK','RECAPTURE','WAR_RESUME'):
             war_plans.register_operation(ctx,option.target,option.label)
     return result(status,data)
 

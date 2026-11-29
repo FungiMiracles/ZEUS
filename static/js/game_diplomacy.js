@@ -51,7 +51,8 @@
         enemy.replaceChildren(...(country.joinWars || []).map(war => { const option = document.createElement("option"); option.value = war.id; option.textContent = war.name; return option; }));
         Array.from(kind.options).forEach(option => {
             option.disabled = option.value === "JOIN_WAR" ? !(country.joinWars || []).length : option.value === "WAR" ? !country.canWar
-                : ["PEACE", "CEASEFIRE"].includes(option.value) ? !country.canNegotiate || !country.canPropose : !country.canPropose && !country.canWorsen;
+                : option.value === "PEACE" ? !country.canPeace || !country.canPropose
+                : option.value === "CEASEFIRE" ? !country.canNegotiate || !country.canPropose : !country.canPropose && !country.canWorsen;
             option.hidden = option.disabled;
         });
         kind.value = country.canPropose || country.canWorsen ? "RELATION" : "WAR";
@@ -162,7 +163,8 @@
         }
         const options = country.canPropose || country.canWorsen ? [["RELATION", "Zmień relację"]] : [];
         if (country.canWar) options.push(["WAR", "Wypowiedz wojnę"]);
-        if (country.canNegotiate && country.canPropose) options.push(["PEACE", "Zaproponuj pokój"], ["CEASEFIRE", "Zaproponuj zawieszenie broni"]);
+        if (country.canPeace && country.canPropose) options.push(["PEACE", "Zaproponuj pokój"]);
+        if (country.canNegotiate && country.canPropose) options.push(["CEASEFIRE", "Zaproponuj zawieszenie broni"]);
         if ((country.joinWars || []).length) options.push(["JOIN_WAR", "Poproś o dołączenie do wojny"]);
         options.forEach(([value, label]) => {
             const line = document.createElement("p");

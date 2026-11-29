@@ -114,9 +114,11 @@ def relation_options(ctx,ids):
         from game.paga2.sabotage import relation_pressure,relation_steps,record as sabotage_record
         sabotage=relation_pressure(ctx,other)   # 28 Nov 2026: wykryte próby sabotażu ze strony tego państwa
         pending={kind for target,kind in pending_pairs(ctx) if target==other}
-        if war and other in proposals_possible:
+        # 29 Nov 2026: w stanie zawieszenia broni (trwającego lub wygasłego) — tylko propozycja pokoju; pokój kończy okupację
+        truce=row.get('state')=='zawieszeniebroni'
+        if (war or truce) and other in proposals_possible:
             terms=peace_terms(ctx,other)
-            for kind,label,bonus in (('PEACE','Propozycja pokoju',2.0),('CEASEFIRE','Propozycja zawieszenia broni',0.0)):
+            for kind,label,bonus in (('PEACE','Propozycja pokoju',2.0),)+((('CEASEFIRE','Propozycja zawieszenia broni',0.0),) if war else ()):
                 if recently(ctx,kind,other) or kind in pending:continue
                 days=ceasefire_length(ctx,other) if kind=='CEASEFIRE' else None
                 options.append(Option(key=f'diplomacy:{kind.lower()}:{other}',domain='diplomacy',action=kind,label=f'{label}: państwo {other}'+(f' na {days} dni' if days else ''),target=other,stance='friendly',
@@ -167,9 +169,17 @@ def peace_terms(ctx,other):
     notes=[f'Straty w tej wojnie: bazy {loss.get("bases",0)}, fabryki {loss.get("factories",0)}, elektrownie {loss.get("power",0)}, infrastruktura −{loss.get("infrastructure",0)} pkt; wojna trwa {days} dni Entendy.'] if loss else []
     if loss.get('nuclear'):notes.append(f'Przeciwnik użył przeciw nam broni atomowej ({loss["nuclear"]} rakiet z głowicą nuklearną) — pokój jest pilną koniecznością.')
     plan_bonus,plan_notes=plan_peace(ctx,other)   # 21 Nov 2026: realizacja celu planu wojennego
+    # 29 Nov 2026: pokój kończy okupację miast i baz między stronami — nasze obiekty w rękach przeciwnika skłaniają do pokoju,
+    # obiekty przeciwnika w naszych rękach (utracone przy pokoju) — zniechęcają (tym mocniej, im wyższy ekspansjonizm).
+    pairs=occupations_now(ctx)
+    lost=sum(1 for occupier,owner in pairs if occupier==other and owner==ctx.country_id)
+    held=sum(1 for occupier,owner in pairs if occupier==ctx.country_id and owner==other)
+    occupation=min(12.0,3.0*lost)-min(10.0,2.0*held*t.get('expansionism',50)/50)
+    if lost:notes.append(f'Przeciwnik okupuje {lost} naszych miast lub baz — pokój je zwróci.')
+    if held:notes.append(f'Okupujemy {held} miast lub baz przeciwnika — pokój zakończy okupację.')
     return dict(effects={'welfare':.8,'financial_stability':.6,'defensive_army':.3,'conquest':-.8,'offensive_army':-.5},
                 traits={'agreeableness':1.0,'revenge':-.6,'loss_tolerance':-.6,'militarism':-.5,'strategic_patience':.3},
-                base=4.0*len(ctx.situation.get('occupied_regions',{}))+2*min(3,attacked)*(100-t.get('loss_tolerance',50))/100+weakness(ctx)+bonus+plan_bonus,notes=notes+plan_notes)
+                base=4.0*len(ctx.situation.get('occupied_regions',{}))+2*min(3,attacked)*(100-t.get('loss_tolerance',50))/100+weakness(ctx)+bonus+plan_bonus+occupation,notes=notes+plan_notes)
 
 
 def plan_peace(ctx,other):

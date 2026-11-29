@@ -67,7 +67,7 @@ ACTION_HELP={
     'game_forum.page:POST':{'post':'content(obowiązkowe 1–1000 znaków), reply_to_id lub recipient_id opcjonalne'},
     'game_messages.send:POST':{'send':'content(obowiązkowe), recipient_id albo reply_to_id własnej otrzymanej wiadomości'},
     'game_loans.change:POST':{'request':'lender_id, amount_mld','accept':'loan_id','reject':'loan_id','cancel':'loan_id','repay':'loan_id'},
-    'game_diplomacy.create_action:POST':{'RELATION':'kind=RELATION, target_id, relation_id','WAR':'kind=WAR, target_id (wymaga wcześniej wrogiej relacji)','PEACE':'kind=PEACE, target_id (podczas wojny)','CEASEFIRE':'kind=CEASEFIRE, target_id, days (1–180 dni Entendy; podczas wojny)'},
+    'game_diplomacy.create_action:POST':{'RELATION':'kind=RELATION, target_id, relation_id','WAR':'kind=WAR, target_id (wymaga wcześniej wrogiej relacji)','PEACE':'kind=PEACE, target_id (podczas wojny lub zawieszenia broni)','CEASEFIRE':'kind=CEASEFIRE, target_id, days (1–180 dni Entendy; podczas wojny)'},
 }
 
 def action_help(names):

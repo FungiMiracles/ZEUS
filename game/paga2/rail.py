@@ -238,7 +238,11 @@ def international_options(ctx, screen):
     core = set(screen.get('networkCities') or [])
     ours = [c for c in cities if c.get('own') and c['id'] in core]
     pairs = []
+    # 29 Nov 2026: tylko sąsiedzi, którzy mogą przyjąć współfinansowanie (gracz albo PAGA) — gra odrzuca wnioski do pozostałych
+    able = screen.get('cofinanceNeighbors')
     for neighbor in screen.get('neighbors') or []:
+        if able is not None and neighbor not in able:
+            continue
         if neighbor in partners or neighbor in linked or neighbor in wars:
             continue
         relation = (relations.get(neighbor) or {}).get('relation_label') or 'neutralne'

@@ -242,6 +242,38 @@ class DiplomacyTests(unittest.TestCase):
         with patch('game.diplomacy.get_current_entenda_datetime', return_value=start + timedelta(days=45, minutes=1)):
             self.assertEqual(self.create('WAR').status_code, 201)
 
+    def test_peace_is_possible_during_and_after_ceasefire(self):
+        # 29 Nov 2026: po zawieszeniu broni (trwającym lub wygasłym) można zawrzeć pokój — wcześniej pokój wymagał wojny,
+        # a okupacja trwała bez końca. Kolejne zawieszenie broni nadal wymaga wojny; pokój po rozejmie daje karencję.
+        from datetime import datetime, timedelta
+        from game.diplomacy_service import peace_grace_until
+        start = datetime(2990, 3, 1, 12, 0)
+        self.hostile()
+        with patch('game.diplomacy.get_current_entenda_datetime', return_value=start):
+            self.create('WAR'); self.create('CEASEFIRE', days=10)
+            self.login(2); self.decide(self.action().id); self.login(1)
+        self.assertEqual(self.relation().stan_id, 2)
+        later = start + timedelta(days=40)   # zawieszenie broni wygasło, stan pozostał
+        with patch('game.diplomacy.get_current_entenda_datetime', return_value=later):
+            data = []
+            with template_rendered.connected_to(lambda sender, template, context, **kw: data.append(context), self.app):
+                self.client.get('/game/dyplomacja')
+            country = data[-1]['diplomacy_map']['countries']['2']
+            self.assertEqual((country['canPeace'], country['canNegotiate']), (True, False))
+            self.assertEqual(self.create('CEASEFIRE', days=10).status_code, 409)
+            self.assertEqual(self.create('PEACE').status_code, 201)
+            self.login(2)
+            self.assertEqual(self.decide(self.action().id).status_code, 200)
+        db.session.expire_all()
+        self.assertEqual(self.relation().stan_id, 1)
+        self.assertEqual(peace_grace_until(db.session, 1, 2, later + timedelta(days=1)), later + timedelta(days=30))
+
+    def test_peace_requires_war_or_ceasefire(self):
+        self.hostile()
+        response = self.create('PEACE')
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('zawieszenia broni', response.get_json()['error'])
+
     def test_sender_is_notified_when_player_answers_any_proposal(self):
         # 14 Nov 2026: odpowiedź gracza (przyjęcie lub odrzucenie) trafia do panelu powiadomień nadawcy.
         from game.forum_models import GameNotification

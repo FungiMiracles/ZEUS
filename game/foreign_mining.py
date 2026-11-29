@@ -11,6 +11,15 @@ RELATIONS={'sojusznicze','partnerskiestrategiczne','partnerskie','przyjazne','do
 POLLUTION=2
 
 
+def can_answer(session,country):
+    """29 Nov 2026: państwo może rozpatrzyć propozycję dyplomatyczną — ma aktywnego gracza albo autonomię PAGA
+    (ten sam warunek co game.diplomacy_service.create_action)."""
+    from game.diplomacy_service import npc_eligible
+    from game.models import GamePlayerCountry,GameUser
+    human=session.scalar(select(GamePlayerCountry.id).join(GameUser,GameUser.id==GamePlayerCountry.user_id).where(GamePlayerCountry.panstwo_id==country,GameUser.is_active.is_(True)))
+    return human is not None or bool(npc_eligible(session,country))
+
+
 def eligible(session,guest,host):
     if guest is None or host is None or guest==host:return False
     from game.diplomacy_service import dictionaries,pair_state
@@ -68,7 +77,8 @@ def map_regions(session,country):
     for region in session.scalars(select(Region)):
         host=controller_id(session,region.panstwo_id)
         if host==country:continue
-        if host not in relations:relations[host]=eligible(session,country,host)
+        # 29 Nov 2026: wniosek ma sens tylko do państwa, które może go rozpatrzyć (gracz albo autonomia PAGA) — inaczej gra go odrzuca.
+        if host not in relations:relations[host]=eligible(session,country,host) and can_answer(session,host)
         report=known.get(region.region_id);report=report if report and report.target_country_id==host else None
         permit=held.get(region.region_id)
         result[str(region.region_id)]={'name':region.region_nazwa,'countryId':host,'foreign':True,'permit':bool(permit and permit.target_country_id==host),'canRequest':bool(report and relations[host] and region.region_id not in pending and not permit),'pending':region.region_id in pending,'report':(report.report or {}).get('entries',[]) if report else [],'reportUntil':report_expires(report).strftime('%d.%m.%Y') if report else None,'projects':{},'coastal':False}

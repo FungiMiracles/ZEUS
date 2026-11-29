@@ -166,6 +166,32 @@ class LandTests(unittest.TestCase):
         war.land_options(wctx(),forces(bases=[self.land_base()]),screen(),CONFIG,{7},[])
         self.assertTrue(any(a[0]==7 and k.get('status')=='DONE' for a,k in self.updates))
 
+    def test_recapture_from_country_without_war_is_a_war_resume_decision(self):
+        # 29 Nov 2026: Mostol 1773× ponawiał odbicie miast z rąk Sorchenianu po wygaśnięciu zawieszenia broni (bez wojny) —
+        # gra odrzucała je („tylko do państwa, z którym trwa wojna”, potem prośba o zgodę na wypowiedzenie wojny).
+        f=forces(bases=[self.land_base(soldiers=20000,tanks=300)])
+        occupied=screen(armies=[{'status':'OCCUPYING','targetCityId':600,'units':{'soldiers':2000,'tanks':0,'armored':0}}])
+        target=[('city',600,[1,1],9,None,True)]
+        with patch('game.paga2.war.peace_grace',lambda ctx:{}),patch('game.paga2.war_losses.deterrence_map',lambda ctx:{}):
+            [resume]=war.land_options(wctx(level='peace',enemies=()),f,occupied,{'cities':{}},set(),target)
+        self.assertEqual((resume.action,resume.key,resume.target),('WAR_RESUME','war:resume:city:600',9))
+        self.assertTrue(resume.payload['declare_war'])
+        self.assertLess(resume.base,10)                       # słabsza premia niż odbicie w trwającej wojnie
+        hawk=score(resume,wctx(level='peace',enemies=(),traits={'revenge':90,'militarism':90,'agreeableness':10}))
+        dove=score(war.resume_option(wctx(),'city',600,9,f.bases[0],100,20000,2400,1.0,{'soldiers':1},None),wctx(level='peace',enemies=(),traits={'revenge':10,'militarism':10,'agreeableness':90}))
+        self.assertGreater(hawk.score,dove.score+15)
+        c=wctx();sent=[];c.call=lambda path,**kw:(sent.append((path,kw['json'])) or (200,{'ok':True}));c._forces=None
+        with patch('game.paga2.war.rid',lambda ctx,o:'r'),patch('game.paga2.war_plans.register_operation',lambda *a:None):war.execute(c,resume)
+        self.assertEqual(sent[0][0],war.INVASION);self.assertTrue(sent[0][1]['declare_war']);self.assertNotIn('group',sent[0][1])
+
+    def test_no_war_resume_during_ceasefire_grace_or_against_country_without_sovereignty(self):
+        f=forces(bases=[self.land_base(soldiers=20000,tanks=300)])
+        target=[('city',600,[1,1],9,None,True)]
+        with patch('game.paga2.war.peace_grace',lambda ctx:{9:datetime(3000,7,1)}):
+            self.assertEqual(war.land_options(wctx(level='peace',enemies=()),f,screen(),{'cities':{}},set(),target),[])
+        with patch('game.paga2.war.peace_grace',lambda ctx:{}),patch('game.paga2.war.without_sovereignty',lambda ctx,ids:set(ids)):
+            self.assertEqual(war.land_options(wctx(level='peace',enemies=()),f,screen(),{'cities':{}},set(),target),[])
+
     def test_no_land_attack_on_non_neighbours(self):
         f=forces(bases=[self.land_base()])
         far={'cities':{'900':{'countryId':9,'regionId':'90','point':[5,5]}}}

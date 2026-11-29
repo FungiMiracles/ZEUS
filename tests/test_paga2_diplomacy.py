@@ -77,6 +77,20 @@ class RelationTests(unittest.TestCase):
         c._executed=[('PEACE',2,datetime(3000,1,1))]
         self.assertNotIn(('PEACE',2),self.options(c))
 
+    def test_peace_offered_in_ceasefire_and_occupation_drives_it(self):
+        # 29 Nov 2026: w stanie zawieszenia broni (także wygasłego) PAGA2 proponuje pokój, który kończy okupację;
+        # nasze miasta w rękach przeciwnika skłaniają do pokoju, okupowane przez nas — zniechęcają.
+        relations={2:{'relation':'chlodne','state':'zawieszeniebroni'}}
+        c=dctx(relations)
+        with patch('game.paga2.war_losses.peace_bonus',lambda ctx,other:(0.0,{},0)),patch('game.paga2.diplomacy.plan_peace',lambda ctx,other:(0.0,[])):
+            by=self.options(c)
+            self.assertIn(('PEACE',2),by);self.assertNotIn(('CEASEFIRE',2),by)
+            occupied=dctx(relations);occupied._occupations=[(2,1)]*6
+            holder=dctx(relations,traits={'expansionism':90});holder._occupations=[(1,2)]*6
+            plain=diplomacy.peace_terms(c,2)['base']
+            self.assertGreater(diplomacy.peace_terms(occupied,2)['base'],plain+10)
+            self.assertLess(diplomacy.peace_terms(holder,2)['base'],plain-9)
+
     def test_military_weakness_favours_peace(self):
         c=dctx({2:{'relation':'wrogie','state':'wojnakinetyczna'}})
         with patch('game.paga2.diplomacy.weakness',return_value=12.0):weak=diplomacy.peace_terms(c,2)['base']
