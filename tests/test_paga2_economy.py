@@ -27,7 +27,7 @@ def trade_screen(**extra):
 
 class PricingTests(unittest.TestCase):
     def test_unit_values_follow_production_costs(self):
-        self.assertAlmostEqual(pricing.unit_value('wegiel_kamienny'),2e9/73,delta=1)
+        self.assertAlmostEqual(pricing.unit_value('wegiel_kamienny'),2e9/365,delta=1)   # 29 Nov 2026: wydobycie codzienne (było 2e9/73)
         self.assertGreater(pricing.unit_value('tanks'),pricing.unit_value('zelazo')*10)  # fabryka + surowce wejściowe
         self.assertEqual(pricing.unit_value('interceptor_ammunition'),15000)
 

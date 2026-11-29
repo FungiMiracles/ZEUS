@@ -60,7 +60,7 @@ class Paga2OfferTests(CommerceFixture):
 
     def test_no_second_offer_for_listed_good_and_reprice_after_3_days(self):
         from game.paga2 import trade
-        screen={'warehouse':{'wegiel_kamienny':{'available':500}},'offers':[{'id':7,'own':True,'cargo':{'wegiel_kamienny':5},'price':'1000000000','createdAt':NOW.isoformat()+'Z','priceChangedAt':None}],
+        screen={'warehouse':{'wegiel_kamienny':{'available':500}},'offers':[{'id':7,'own':True,'cargo':{'wegiel_kamienny':5},'price':'150000000','createdAt':NOW.isoformat()+'Z','priceChangedAt':None}],
                 'ports':{'101':{'countryId':1,'allowed':True,'rate':'0'}}}
         with patch('game.paga2.trade.own_port',return_value=101),patch('game.paga2.trade.port_limit',return_value=(None,None)),patch('game.paga2.planner._holdings',return_value=None),\
              patch('game.paga2.pricing.consumption',return_value={}),patch('game.paga2.trade.unfriendly',return_value=set()):
@@ -68,6 +68,6 @@ class Paga2OfferTests(CommerceFixture):
         self.assertEqual(trade.reprice_options(self.paga(NOW+timedelta(days=2)),screen),[])          # za wcześnie na obniżkę
         [option]=trade.reprice_options(self.paga(NOW+timedelta(days=3)),screen)
         self.assertEqual(option.action,'TRADE_REPRICE');self.assertEqual(option.payload['offer_id'],7)
-        self.assertEqual(Decimal(option.payload['price']),Decimal('900000000.00'))
+        self.assertEqual(Decimal(option.payload['price']),Decimal('135000000.00'))
         screen['offers'][0]['priceChangedAt']=(NOW+timedelta(days=3)).isoformat()+'Z'
         self.assertEqual(trade.reprice_options(self.paga(NOW+timedelta(days=5)),screen),[])          # 3 dni od ostatniej obniżki

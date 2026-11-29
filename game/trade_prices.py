@@ -23,7 +23,13 @@ def _point_price():
     return float(POINT_PRICE)
 
 
-def _cycles(days):return 12.0 if days=='month' else 365.0/float(days)
+def _cycles(days):return 12.0 if days=='month' else 365.0/float(days)   # cykle produkcji fabryki w roku
+
+
+# 29 Nov 2026: kopalnie wydobywają codziennie (game.mining_service.EXTRACTION_INTERVAL); ostatnie pole MINE_RULES to czas
+# budowy, a nie cykl wydobycia. Wcześniej roczne wydobycie dzielono przez czas budowy, co zawyżało koszt własny surowców
+# tyle razy, ile dni trwa budowa (węgiel ×5, ropa ×12, uran ×14, cemium ok. ×30), a wraz z nim granice cen i wyroby.
+MINE_EXTRACTIONS_PER_YEAR=365.0
 
 
 def _chain(code):
@@ -42,7 +48,7 @@ def _recipe(code):
 
 def _bound(code,upper,depth=0):
     if code in MINE_RULES:
-        label,tech,costs,outputs,days=MINE_RULES[code];n=_cycles(days)
+        label,tech,costs,outputs,_build_days=MINE_RULES[code];n=MINE_EXTRACTIONS_PER_YEAR
         if upper:return (costs[0]*1e9+_chain(tech))/(outputs[0]*n)
         return min(costs[0]*1e9/(outputs[0]*n),sum(costs)*1e9/(outputs[2]*n))
     rule=_recipe(code)

@@ -1,6 +1,6 @@
 """Wycena towarów PAGA2 (gra nie ma cen referencyjnych).
 
-Wartość jednostki = koszt wytworzenia: koszt kopalni lub fabryki rozłożony na roczną produkcję (spłata w rok)
+Wartość jednostki = koszt wytworzenia: koszt kopalni lub fabryki rozłożony na roczną produkcję (spłata w rok; kopalnie wydobywają codziennie)
 plus wartość surowców wejściowych; korygowana medianą cen z ofert widocznych na rynku (gdy są co najmniej 2 oferty).
 """
 from statistics import median
@@ -26,8 +26,10 @@ def unit_value(code,_depth=0):
     if code in _cache:return _cache[code]
     if code==AMMUNITION:value=AMMUNITION_PRICE
     elif code in MINE_RULES:
-        label,tech,costs,outputs,days=MINE_RULES[code]
-        value=costs[0]*1e9/(outputs[0]*cycles_per_year(days))
+        # 29 Nov 2026: wydobycie codzienne — ostatnie pole MINE_RULES to czas budowy (wcześniej zawyżało wartość ×5–×30)
+        from game.trade_prices import MINE_EXTRACTIONS_PER_YEAR
+        label,tech,costs,outputs,_build_days=MINE_RULES[code]
+        value=costs[0]*1e9/(outputs[0]*MINE_EXTRACTIONS_PER_YEAR)
     else:
         rule=recipe_for(code)
         if rule is None or _depth>4:value=1e8
