@@ -246,7 +246,7 @@ def expire_offers(session,now=None):
     from game.mining_service import RESOURCES as RAW
     from game.industry_catalog import GOODS
     names={**{code:label for code,label in RAW},**{code:value[0] for code,value in GOODS.items()},
-           'tanks':'Czołgi','armored':'Wozy opancerzone','fighters':'Myśliwce','drones':'Drony','warships':'Okręty wojenne','submarines':'Okręty podwodne','carriers':'Lotniskowce'}
+           'tanks':'Czołgi','armored':'Wozy opancerzone','fighters':'Myśliwce','drones':'Drony','warships':'Okręty wojenne','submarines':'Okręty podwodne','carriers':'Lotniskowce','launchers':'Wyrzutnie rakiet'}
     settled=set()
     for offer in expired:
         if offer.panstwo_id not in settled and AMMUNITION in offer.cargo:

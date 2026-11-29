@@ -43,12 +43,13 @@ RESOURCE_LABELS={'wegiel_kamienny':'węgiel kamienny','ropa_naftowa':'ropa nafto
 # Cele służące priorytetom strategicznym (kolejność = preferencja w obrębie priorytetu).
 PRIORITY_GOALS={
     # 29 Nov 2026: fabryki poziomu 2–3 (inny produkt na każdym poziomie) i stocznia (okręty → desant, okręty podwodne)
-    'offensive_army':['factory:tanks','factory:missiles','factory:armored','factory:drones','factory:fighters','factory:shipyard','factory:missiles:2',
+    # 29 Nov 2026: fabryka wyrzutni rakiet (salwa bazy lądowej = 10 rakiet na wyrzutnię; wcześniej wyrzutnie tylko z danych początkowych)
+    'offensive_army':['factory:tanks','factory:missiles','factory:launchers','factory:armored','factory:drones','factory:fighters','factory:shipyard','factory:missiles:2',
                       'factory:nuclear_missiles','factory:satellites','tech:naval_landing','factory:shipyard:2','factory:missiles:3','factory:shipyard:3'],
     # 26 Nov 2026: satelity szpiegowskie (technologia → fabryka satelitów; zamówienia, start i misje — game.paga2.satellites)
     'intelligence':['factory:satellites','tech:radar'],
-    'conquest':['factory:tanks','factory:armored','factory:missiles','factory:shipyard','tech:naval_landing','factory:missiles:2'],   # 28 Nov 2026: desant z okrętów
-    'defensive_army':['factory:interceptor_ammo','tech:radar','factory:missiles','factory:shipyard','factory:missiles:2','factory:shipyard:2'],
+    'conquest':['factory:tanks','factory:armored','factory:missiles','factory:launchers','factory:shipyard','tech:naval_landing','factory:missiles:2'],   # 28 Nov 2026: desant z okrętów
+    'defensive_army':['factory:interceptor_ammo','tech:radar','factory:missiles','factory:launchers','factory:shipyard','factory:missiles:2','factory:shipyard:2'],
     'production':['factory:chips','mine:zelazo','mine:ropa_naftowa','factory:interceptor_ammo','factory:chips:2','factory:chips:3'],
     'research':['tech:it_industry','tech:chip_simple','tech:energy_industry','tech:environment_tech','tech:mining_industry'],
     'infrastructure':['tech:rail_transport','tech:air_transport','power:wind','power:solar','mine:kamien','mine:wegiel_kamienny'],   # 19 Nov 2026: kolej; 20 Nov 2026: lotnictwo
@@ -59,7 +60,7 @@ PRIORITY_GOALS={
 TRANSPORT_GOALS=('tech:rail_transport','tech:air_transport')
 TRANSPORT_TRADE_BONUS=.15   # premia w wyborze nowych celów: ×(skłonność do handlu − 50)/50 (skłonność 100 → +0,15 ≈ waga 1. priorytetu)
 # Powinowactwo cech do rodzajów celów (skala -1..1).
-MILITARY_FACTORIES={'tanks','missiles','armored','drones','fighters','shipyard','interceptor_ammo'}
+MILITARY_FACTORIES={'tanks','missiles','armored','drones','fighters','shipyard','interceptor_ammo','launchers'}
 PRODUCT_LABELS={'warships':'okręty wojenne','submarines':'okręty podwodne','carriers':'lotniskowce'}
 REBUILD_BONUS=.3   # 29 Nov 2026: premia w wyborze celów za odbudowę fabryki zniszczonej (albo zlikwidowanej po zniszczeniu)
 

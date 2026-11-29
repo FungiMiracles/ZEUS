@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="{{ url_for('static',filename='css/game_civic.css',v='20261121-icons-1') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_changes.css', v='20261026-1') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_topnav.css', v='20261114-nav-6') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game_sidebar.css', v='20261128-admin-1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_sidebar.css', v='20261129-armament-2') }}">
 {# 13 Nov 2026: arkusze ekranów w nowej stylistyce — wczytywane na końcu #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_tutorial.css', v='20261115-tutorial-3') }}">
 {% block late_css %}{% endblock %}
@@ -231,6 +231,25 @@
       </div>
     {% endfor %}
     </div>
+    {% if game_sidebar_armament %}
+    {# 29 Nov 2026: uzbrojenie pod surowcami — wolne sztuki (poza bazami, misjami i armiami w polu) #}
+    <h3 class="sidebar-shelves-title" id="sidebar-armament-title">Uzbrojenie</h3>
+    <div class="sidebar-shelves sidebar-armament" aria-labelledby="sidebar-armament-title">
+    {% for item in game_sidebar_armament %}
+      <div class="warehouse-crate" tabindex="0" aria-label="{{ item.label }}: {{ item.quantity|spacenum }} w magazynie, łącznie {{ item.total|spacenum }}">
+        <span class="crate-box" aria-hidden="true"></span>
+        <img class="crate-icon" src="{{ item.icon }}" alt="">
+        <span class="crate-badge">{{ item.quantity|spacenum }}</span>
+        <span class="crate-tooltip" role="tooltip">
+          <strong>{{ item.label }}</strong>
+          <span>W magazynie (do dyspozycji): {{ item.quantity|spacenum }}</span>
+          <span>{{ 'W silosach' if item.code == 'warheads' else ('Na morzu' if item.code == 'carriers' else 'W bazach, misjach i armiach') }}: {{ item.used|spacenum }}</span>
+          <span>Łącznie: {{ item.total|spacenum }}</span>
+        </span>
+      </div>
+    {% endfor %}
+    </div>
+    {% endif %}
   </section>
   {% endif %}
 </aside>

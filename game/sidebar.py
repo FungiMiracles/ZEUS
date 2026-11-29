@@ -23,6 +23,41 @@ def warehouse_items(session,country_id):
     return [{**catalog[key],'code':key,'quantity':warehouse[key]['available'],'depletion_date':forecasts.get(key)} for key in WAREHOUSE_KEYS if key in warehouse and key in catalog]
 
 
+# 29 Nov 2026: skrzynie z uzbrojeniem pod surowcami, po trzy w rzędzie: rakiety (krótkiego, średniego, dalekiego zasięgu),
+# okręty (wojenne, lotniskowce, podwodne), sprzęt lądowy (czołgi, wozy opancerzone, wyrzutnie rakiet), lotnictwo i broń atomowa
+# (myśliwce, drony, rakiety z głowicą nuklearną).
+ARMAMENT_KEYS=('short_missiles','medium_missiles','long_missiles','warships','carriers','submarines','tanks','armored','launchers','fighters','drones','warheads')
+ARMAMENT_EXTRA={'warships':('Okręty wojenne','OKRĘT WOJENNY.svg'),'carriers':('Lotniskowce','LOTNISKOWIEC.svg'),'submarines':('Okręty podwodne','SUBMARINE.svg'),
+                'warheads':('Bomby atomowe (rakiety z głowicą nuklearną)','BROŃ ATOMOWA.svg')}
+
+
+def armament_items(session,country_id):
+    """Uzbrojenie państwa: wolne (w magazynie, poza bazami, misjami i armiami w polu) oraz łącznie (tylko odczyt)."""
+    from flask import url_for
+    from sqlalchemy import select
+    from game.industry_catalog import GOODS,ARMY_GOODS
+    from game.governance import army_for_country
+    from game.military_service import active_counts
+    from game.military_models import MilitaryBase
+    from game import nuclear
+    army=army_for_country(session,country_id)
+    active=active_counts(list(session.scalars(select(MilitaryBase).where(MilitaryBase.panstwo_id==country_id))),session,country_id)
+    items=[]
+    for code in ARMAMENT_KEYS:
+        if code=='warheads':
+            total=nuclear.total(session,country_id);used=min(total,nuclear.loaded(session,country_id))
+        else:
+            field=ARMY_GOODS[code];total=int((getattr(army,field) or 0) if army else 0)
+            if code=='carriers':
+                from game.military_navy import carriers_at_sea
+                used=carriers_at_sea(session,country_id)
+            else:used=int(active.get(field,0))
+            used=min(total,used)
+        label,file=ARMAMENT_EXTRA.get(code) or GOODS[code]
+        items.append({'code':code,'label':label,'icon':url_for('static',filename='icons/'+file),'quantity':total-used,'total':total,'used':used})
+    return items
+
+
 def _point(cx,cy,r,angle):return cx+r*cos(angle),cy+r*sin(angle)
 
 

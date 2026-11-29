@@ -113,6 +113,15 @@ class DecompositionTests(unittest.TestCase):
         self.assertIn('okręty podwodne',planner.goal_label('factory:shipyard:2'))
         self.assertIsNotNone(planner.decompose('factory:shipyard',FakeHoldings(coastal=())).impossible)
 
+    def test_launcher_factory_goal(self):
+        # 29 Nov 2026: fabryka wyrzutni rakiet — technologia rakiet krótkiego zasięgu, chipy kerbitowe (handel) i energia 75 e/dzień
+        for priority in ('offensive_army','conquest','defensive_army'):self.assertIn('factory:launchers',planner.PRIORITY_GOALS[priority])
+        plan=planner.decompose('factory:launchers',FakeHoldings(energy=(1000,0),stock={'zelazo':99,'ropa_naftowa':99}))
+        keys=[s['key'] for s in plan.steps]
+        self.assertIn('invest:short_missiles',keys);self.assertIn(('buy:chip_kerbit','external'),statuses(plan))
+        self.assertEqual((plan.steps[-1]['key'],plan.steps[-1]['cost']),('factory:launchers',5_000_000_000))
+        self.assertIn('militarism',planner.goal_traits('factory:launchers'))
+
     def test_no_new_plants_while_existing_ones_lack_fuel(self):
         h=FakeHoldings(nodes={'method':True,'energy_industry':True,'power_coal':True,'mining_industry':True,'mine_coal':True},deposits={'wegiel_kamienny':[1]},energy=(0,1000),mines=['wegiel_kamienny'])
         h.plants=[{'kind':'coal','level':1,'health':3,'running':False,'region':1,'x':0,'y':0}]

@@ -259,8 +259,12 @@ def create_app():
             from game.models import GamePlayerCountry
             from game.sidebar import warehouse_items
             country_id=db.session.scalar(select(GamePlayerCountry.panstwo_id).where(GamePlayerCountry.user_id==user_id))
-            from game.sidebar import budget_pie
-            return {'game_sidebar_warehouse':warehouse_items(db.session,country_id),'game_budget_pie':budget_pie} if country_id else {}
+            from game.sidebar import budget_pie,armament_items
+            if not country_id:return {}
+            try:armament=armament_items(db.session,country_id)   # 29 Nov 2026: uzbrojenie pod surowcami
+            except Exception:
+                app.logger.exception('Pasek boczny gry: uzbrojenie');armament=[]
+            return {'game_sidebar_warehouse':warehouse_items(db.session,country_id),'game_sidebar_armament':armament,'game_budget_pie':budget_pie}
         except Exception:
             app.logger.exception('Pasek boczny gry: magazyn')
             return {}

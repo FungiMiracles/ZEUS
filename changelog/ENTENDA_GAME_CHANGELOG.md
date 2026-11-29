@@ -1,5 +1,15 @@
 __ENTENDA GAME — dostępne funkcje w UAT (26.10.2026)__
 
+INFRASTRUKTURA [29.11.2026 — fabryka wyrzutni rakiet] Nowa fabryka „Fabryka wyrzutni rakiet” (jeden poziom, 5 mld ROI z budżetu infrastruktury). Można ją zbudować po rozwinięciu technologii rakiet krótkiego zasięgu; rakiety średniego i dalekiego zasięgu leżą za nią w drzewie, więc wystarcza dowolna z trzech. Fabryka produkuje zleconą liczbę wyrzutni („Zleć produkcję”): 1 wyrzutnia na 3 dni Entendy. Każda sztuka zużywa 2 chipy kerbitowe, 12 żelaza i 5 ropy naftowej. W czasie pracy fabryka pobiera 75 e/dzień (wstrzymana — połowę). Wyprodukowane wyrzutnie trafiają do zasobów wojskowych państwa. Wyrzutnie są też towarem w handlu, jak czołgi. Fabrykę budują i zlecają w niej produkcję także państwa PAGA2 (priorytety armii ofensywnej, podboju i armii obronnej).
+
+INTERFEJS [29.11.2026 — uzbrojenie w magazynie i ikony rakiet] W magazynie na pasku bocznym, pod surowcami, jest sekcja „Uzbrojenie” w czterech rzędach:
+- rakiety krótkiego, średniego i dalekiego zasięgu;
+- okręty wojenne, lotniskowce i okręty podwodne;
+- czołgi, wozy opancerzone i wyrzutnie rakiet;
+- myśliwce, drony i bomby atomowe (rakiety z głowicą nuklearną).
+
+Skrzynia pokazuje sztuki do dyspozycji, czyli poza bazami, misjami i armiami w polu; lotniskowce poza tymi na morzu, a głowice poza tymi w silosach. Tooltip podaje też liczbę zajętych i łączną. Rakiety mają osobne ikony według zasięgu: na ekranie sił zbrojnych, w drzewie badań, w tooltipie i na ikonie fabryki rakiet (infrastruktura, mapy), w handlu i w magazynie. Ikona wyrzutni oznacza teraz wyrzutnie rakiet.
+
 WOJNA [29.11.2026 — wagi i prędkość armii lądowej] W bitwach lądowych (armia w marszu, garnizon bazy, obrona miasta, przechwycenie, wojska okupacyjne) wóz opancerzony liczy się jak 50 żołnierzy, a czołg jak 100 żołnierzy (wcześniej 3 i 5). Armia bez wozów opancerzonych maszeruje z prędkością 35 km/h (wcześniej 50). Wozy przyspieszają ją o (liczba wozów ÷ liczba żołnierzy × 400)%, np. 1000 żołnierzy i 50 wozów: +20%, czyli 42 km/h; najwyżej 120 km/h, a oddział złożony z samych pojazdów jedzie 120 km/h. Czołgi nie zmieniają prędkości. Prędkość jest zaokrąglana do pełnych km/h. Wcześniej choćby jeden wóz dawał całej armii 80 km/h. Te same reguły stosują państwa PAGA2.
 
 BADANIA [29.11.2026 — cena punktu rozwoju zależna od PKB] Cena 1 punktu rozwoju wynosi PKB państwa × 0,00005, nie mniej niż 20 mln ROI i nie więcej niż 400 mln ROI (wcześniej stałe 150 mln ROI). Cena jest liczona z PKB na początek kwartału rozliczeniowego i obowiązuje do jego końca — zmiana PKB w trakcie kwartału (np. aneksja) wpływa na cenę od następnego kwartału. Ekran „Badania i rozwój” pokazuje cenę państwa. Technologia „Rozpoznanie radarowe” kosztuje 400 pkt (wcześniej 600). Rozwój technologii „Desant wojsk” trwa 30 dni Entendy (wcześniej 7).

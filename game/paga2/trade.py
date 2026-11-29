@@ -132,7 +132,7 @@ def sell_options(ctx,screen,factors):
     for code,row in warehouse.items():
         if code in listed:continue
         surplus=int(row.get('available') or 0)-reserve.get(code,0)
-        military=code.endswith('_missiles') or code in ('tanks','fighters','armored','drones','warships','submarines','carriers',pricing.AMMUNITION)
+        military=code.endswith('_missiles') or code in ('tanks','fighters','armored','drones','warships','submarines','carriers','launchers',pricing.AMMUNITION)
         if military:
             # Uzbrojenie to siły zbrojne państwa, nie nadwyżka: najwyżej 5% i tylko państwo bardzo mało zmilitaryzowane w czasie pokoju.
             if not peaceful:continue

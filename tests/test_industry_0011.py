@@ -98,7 +98,7 @@ class IndustryTests(CommerceFixture):
                     self.assertEqual(db.session.scalar(select(MilitaryExpense.amount).order_by(MilitaryExpense.id.desc()).limit(1)),spec['cost'])
                     self.assertEqual(db.session.scalar(select(IndustryMovement.amount).order_by(IndustryMovement.id.desc()).limit(1)),0)
                 else:self.assertEqual(db.session.scalar(select(IndustryMovement.amount).order_by(IndustryMovement.id.desc()).limit(1)),spec['cost'])
-        self.assertEqual(db.session.query(AmmunitionFactory).count(),18)   # 26 Nov 2026: + fabryka satelitów
+        self.assertEqual(db.session.query(AmmunitionFactory).count(),19)   # 26 Nov 2026: + fabryka satelitów; 29 Nov 2026: + fabryka wyrzutni rakiet
 
     def test_shipyard_requires_the_same_coastal_band_as_a_naval_base(self):
         with self.assertRaises(FinanceError):self.operation(kind='shipyard')
@@ -159,6 +159,29 @@ class IndustryTests(CommerceFixture):
         settle_industry(db.session,1,NOW+timedelta(days=7));db.session.commit()
         self.assertEqual(db.session.scalar(select(Wojsko.czolgi_ilosc).where(Wojsko.panstwo_id==1)),before+1)
         self.assertEqual(db.session.get(ResourceStock,(1,'chip_simple')).quantity,0)
+
+    def test_launcher_factory_produces_ordered_launchers(self):
+        # 29 Nov 2026: fabryka wyrzutni rakiet — jeden poziom, 5 mld ROI, rakiety krótkiego zasięgu; 1 wyrzutnia / 3 dni
+        # (2 chipy kerbitowe, 12 żelaza, 5 ropy), 75 e/dzień, produkcja zlecanej liczby sztuk.
+        rule=FACTORIES['launchers'];spec=rule['levels'][0]
+        self.assertEqual((len(rule['levels']),spec['cost'],spec['technologies'],spec['energy'],spec['days'],spec['quantity']),(1,5_000_000_000,['short_missiles'],75,3,1))
+        self.assertEqual(spec['inputs'],{'chip_kerbit':2,'zelazo':12,'ropa_naftowa':5})
+        self.full_power()
+        id=self.operation(kind='launchers',order=False)
+        self.operation('resume',object_id=id,quantity=2)
+        self.add_stock('zelazo',100);self.add_stock('ropa_naftowa',100);self.add_stock('chip_kerbit',10)
+        before=db.session.scalar(select(Wojsko.wyrzutnie_rakiet_ilosc).where(Wojsko.panstwo_id==1)) or 0
+        settle_industry(db.session,1,NOW+timedelta(days=2));db.session.commit()
+        self.assertEqual(db.session.scalar(select(Wojsko.wyrzutnie_rakiet_ilosc).where(Wojsko.panstwo_id==1)) or 0,before)
+        settle_industry(db.session,1,NOW+timedelta(days=9));db.session.commit()
+        self.assertEqual(db.session.scalar(select(Wojsko.wyrzutnie_rakiet_ilosc).where(Wojsko.panstwo_id==1)),before+2)   # zlecenie 2 sztuk zrealizowane
+        self.assertEqual(db.session.get(ResourceStock,(1,'chip_kerbit')).quantity,6)
+        self.assertEqual(db.session.get(ResourceStock,(1,'zelazo')).quantity,76)
+        with self.assertRaises(FinanceError):self.operation(kind='launchers',level=2)
+
+    def test_launcher_factory_requires_missile_technology(self):
+        account=db.session.get(ResearchAccount,1);nodes=dict(account.nodes);nodes['short_missiles']=0;account.nodes=nodes;db.session.commit()
+        with self.assertRaises(FinanceError):self.operation(kind='launchers')
 
     def test_energy_stability_counts_only_working_plants_and_ready_mines(self):
         coal=self.operation(category='power',kind='coal')
@@ -332,9 +355,9 @@ class IndustryTests(CommerceFixture):
         for kind,rule in FACTORIES.items():
             for level in range(1,len(rule['levels'])+1):
                 with patch('game.military_geography.naval_location_allowed',return_value=True):self.operation(kind=kind,level=level)
-        expected={'nuclear_missiles':'BROŃ ATOMOWA.svg','chip_simple':'CHIP PROSTY.svg','chip_kerbit':'CHIP KERBITOWY.svg','chip_natsyt':'CHIP NATSYTOWY.svg','chip_cemium_i':'CHIP CEMIUM I.svg','chip_cemium_ii':'CHIP CEMIUM II.svg','tanks':'CZOŁG.svg','fighters':'MYŚLIWIEC.svg','armored':'WÓZ OPANCERZONY.svg','drones':'DRON.svg','short_missiles':'WYRZUTNIA RAKIET.svg','medium_missiles':'WYRZUTNIA RAKIET.svg','long_missiles':'WYRZUTNIA RAKIET.svg','warships':'OKRĘT WOJENNY.svg','submarines':'SUBMARINE.svg','carriers':'LOTNISKOWIEC.svg','interceptor_ammunition':'AMMO.svg','spy_satellites':'SATELITA SZPIEGOWSKI.svg'}
+        expected={'nuclear_missiles':'BROŃ ATOMOWA.svg','chip_simple':'CHIP PROSTY.svg','chip_kerbit':'CHIP KERBITOWY.svg','chip_natsyt':'CHIP NATSYTOWY.svg','chip_cemium_i':'CHIP CEMIUM I.svg','chip_cemium_ii':'CHIP CEMIUM II.svg','tanks':'CZOŁG.svg','fighters':'MYŚLIWIEC.svg','armored':'WÓZ OPANCERZONY.svg','drones':'DRON.svg','short_missiles':'RAKIETA KRÓTKIEGO ZASIĘGU.svg','medium_missiles':'RAKIETA ŚREDNIEGO ZASIĘGU.svg','long_missiles':'RAKIETA DALEKIEGO ZASIĘGU.svg','launchers':'WYRZUTNIA RAKIET.svg','warships':'OKRĘT WOJENNY.svg','submarines':'SUBMARINE.svg','carriers':'LOTNISKOWIEC.svg','interceptor_ammunition':'AMMO.svg','spy_satellites':'SATELITA SZPIEGOWSKI.svg'}
         def check(rows):
-            self.assertEqual(len(rows),18)   # 26 Nov 2026: + fabryka satelitów
+            self.assertEqual(len(rows),19)   # 26 Nov 2026: + fabryka satelitów; 29 Nov 2026: + fabryka wyrzutni rakiet
             for row in rows:
                 self.assertEqual(unquote(urlsplit(row['productIcon']).path),'/static/icons/'+expected[row['product']])
                 self.assertTrue(row['productName'])

@@ -57,6 +57,8 @@ html body.game-app.game-navy.game-civic .game-shell:has(.game-sidebar)>.game-nav
 }
 /* Nagłówki paska: białe i pogrubione (silniejszy selektor niż ogólne reguły h2 motywu) */
 html body.game-app.game-navy.game-civic .game-sidebar .sidebar-block h2{margin:0 0 10px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fff}
+/* 29 Nov 2026: półki z uzbrojeniem pod surowcami */
+html body.game-app.game-navy.game-civic .game-sidebar .sidebar-block h3.sidebar-shelves-title{margin:14px 0 10px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fff;background:none}
 /* 13 Nov 2026: powiadomienia i wiadomości prywatne obok flagi */
 .game-sidebar .sidebar-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid #ffffff26}
 .game-sidebar .sidebar-head .sidebar-flag{padding-bottom:0;border-bottom:0}

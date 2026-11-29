@@ -5,7 +5,7 @@ def tech(code,label,cost,parent,branch,icon='research',requires=None):
     TECHNOLOGIES[code]=dict(label=label,cost=cost,parent=parent,branch=branch,icon=icon,requires=list(requires) if requires else ([parent] if parent else []))
 tech('method','Metoda badawcza',25,None,'method')
 for code,label,cost,parent,icon in [
-('arms_industry','Krajowy przemysł zbrojeniowy',25,'method','army'),('short_missiles','Rakiety krótkiego zasięgu',100,'arms_industry','missile_launcher'),('interceptor_ammo','Amunicja przeciwrakietowa',20,'arms_industry','ammo'),('medium_missiles','Rakiety średniego zasięgu',200,'short_missiles','missile_launcher'),('long_missiles','Rakiety dalekiego zasięgu',350,'medium_missiles','missile_launcher'),('drones','Drony',40,'arms_industry','drone'),('fighters','Myśliwce',120,'drones','army'),('armored','Wozy opancerzone',65,'arms_industry','armored_vehicle'),('tanks','Czołgi',100,'armored','tank'),('warship','Okręt',120,'arms_industry','warship'),('submarine','Okręt podwodny',250,'warship','submarine'),('carrier','Lotniskowiec',400,'warship','aircraft_carrier')]:tech(code,label,cost,parent,'military',icon)
+('arms_industry','Krajowy przemysł zbrojeniowy',25,'method','army'),('short_missiles','Rakiety krótkiego zasięgu',100,'arms_industry','missile_short'),('interceptor_ammo','Amunicja przeciwrakietowa',20,'arms_industry','ammo'),('medium_missiles','Rakiety średniego zasięgu',200,'short_missiles','missile_medium'),('long_missiles','Rakiety dalekiego zasięgu',350,'medium_missiles','missile_long'),('drones','Drony',40,'arms_industry','drone'),('fighters','Myśliwce',120,'drones','army'),('armored','Wozy opancerzone',65,'arms_industry','armored_vehicle'),('tanks','Czołgi',100,'armored','tank'),('warship','Okręt',120,'arms_industry','warship'),('submarine','Okręt podwodny',250,'warship','submarine'),('carrier','Lotniskowiec',400,'warship','aircraft_carrier')]:tech(code,label,cost,parent,'military',icon)
 # Desant wojsk (administrator, 28 Nov 2026): bąbel odchodzący od „Okrętu”; 300 pkt, 30 dni Entendy (do 29 Nov 2026: 7 dni). Umożliwia desant z okrętu
 # wojennego na terytorium państwa, z którym trwa wojna (game.naval_landing).
 tech('naval_landing','Desant wojsk',300,'warship','military','landing')
@@ -64,7 +64,7 @@ TECHNOLOGY_DESCRIPTIONS={
     'carrier': 'Umożliwia produkcję własnych lotniskowców do przenoszenia myśliwców na duże odległości.',
     'submarine': 'Umożliwia produkcję własnych okrętów podwodnych.',
     'interceptor_ammo': 'Umożliwia produkcję własnej amunicji do obrony przeciwrakietowej.',
-    'short_missiles': 'Umożliwia produkcję własnych rakiet lecących na odległość do 500 km.',
+    'short_missiles': 'Umożliwia produkcję własnych rakiet lecących na odległość do 500 km oraz budowę fabryki wyrzutni rakiet.',
     'medium_missiles': 'Umożliwia produkcję własnych rakiet lecących na odległość do 2000 km.',
     'long_missiles': 'Umożliwia produkcję własnych rakiet lecących na odległość do 10 000 km.',
     'armored': 'Umożliwia produkcję wozów opancerzonych potrzebnych do inwazji lądowych i obrony kraju.',
@@ -87,8 +87,9 @@ MINE_RULES={
 # Ostatnie pole MINE_RULES (czas budowy w dniach) wynika z kosztu poziomu 1; wcześniej było ustalone osobno (np. węgiel 5 dni, cemium miesiąc).
 def build_days(cost_roi):return float(cost_roi)/1e9
 MINE_RULES={code:(label,tech,costs,outputs,costs[0]) for code,(label,tech,costs,outputs,_old_days) in MINE_RULES.items()}
-GOODS={code:(label,file+'.svg') for code,label,file in [('chip_simple','Prosty chip','CHIP PROSTY'),('chip_kerbit','Chip kerbitowy','CHIP KERBITOWY'),('chip_natsyt','Chip natsytowy','CHIP NATSYTOWY'),('chip_cemium_i','Chip cemium I','CHIP CEMIUM I'),('chip_cemium_ii','Chip cemium II','CHIP CEMIUM II'),('tanks','Czołgi','CZOŁG'),('fighters','Myśliwce','MYŚLIWIEC'),('armored','Wozy opancerzone','WÓZ OPANCERZONY'),('drones','Drony','DRON'),('short_missiles','Rakiety krótkiego zasięgu','WYRZUTNIA RAKIET'),('medium_missiles','Rakiety średniego zasięgu','WYRZUTNIA RAKIET'),('long_missiles','Rakiety dalekiego zasięgu','WYRZUTNIA RAKIET')]}
-ARMY_GOODS=dict(tanks='czolgi_ilosc',fighters='mysliwce_ilosc',armored='wozy_opancerzone_ilosc',drones='drony_ilosc',short_missiles='rakiety_krotkiego_zasiegu',medium_missiles='rakiety_sredniego_zasiegu',long_missiles='rakiety_dalekiego_zasiegu',warships='okrety_wojenne_ilosc',submarines='okrety_podwodne_ilosc',carriers='lotniskowce_ilosc')
+GOODS={code:(label,file+'.svg') for code,label,file in [('chip_simple','Prosty chip','CHIP PROSTY'),('chip_kerbit','Chip kerbitowy','CHIP KERBITOWY'),('chip_natsyt','Chip natsytowy','CHIP NATSYTOWY'),('chip_cemium_i','Chip cemium I','CHIP CEMIUM I'),('chip_cemium_ii','Chip cemium II','CHIP CEMIUM II'),('tanks','Czołgi','CZOŁG'),('fighters','Myśliwce','MYŚLIWIEC'),('armored','Wozy opancerzone','WÓZ OPANCERZONY'),('drones','Drony','DRON'),('short_missiles','Rakiety krótkiego zasięgu','RAKIETA KRÓTKIEGO ZASIĘGU'),('medium_missiles','Rakiety średniego zasięgu','RAKIETA ŚREDNIEGO ZASIĘGU'),('long_missiles','Rakiety dalekiego zasięgu','RAKIETA DALEKIEGO ZASIĘGU'),('launchers','Wyrzutnie rakiet','WYRZUTNIA RAKIET')]}
+# 29 Nov 2026: osobne ikony rakiet według zasięgu (wcześniej wszystkie rodzaje miały ikonę wyrzutni); wyrzutnie rakiet — produkt fabryki wyrzutni i towar w handlu.
+ARMY_GOODS=dict(tanks='czolgi_ilosc',fighters='mysliwce_ilosc',armored='wozy_opancerzone_ilosc',drones='drony_ilosc',short_missiles='rakiety_krotkiego_zasiegu',medium_missiles='rakiety_sredniego_zasiegu',long_missiles='rakiety_dalekiego_zasiegu',warships='okrety_wojenne_ilosc',submarines='okrety_podwodne_ilosc',carriers='lotniskowce_ilosc',launchers='wyrzutnie_rakiet_ilosc')
 FACTORIES={}
 # Dzienny pobór energii fabryk (e/dzień, wg poziomu) — zmiana administratora 18 Nov 2026.
 def recipe(cost,techs,product,inputs,energy,quantity,days):return dict(cost=int(cost*1000000000),technologies=techs,product=product,inputs=inputs,energy=energy,quantity=quantity,days=days)
@@ -100,6 +101,10 @@ factory('shipyard','Stocznia',[recipe(8,['warship'],'warships',{'zelazo':41,'rop
 factory('drones','Fabryka dronów',[recipe(4,['drones'],'drones',{'zelazo':3,'chip_kerbit':1},20,5,1)])
 factory('missiles','Fabryka rakiet',[recipe(8,['short_missiles'],'short_missiles',{'zelazo':7,'ropa_naftowa':7,'chip_kerbit':1},40,1,1),recipe(16,['medium_missiles'],'medium_missiles',{'zelazo':10,'ropa_naftowa':14,'chip_kerbit':2},80,1,1),recipe(32,['long_missiles'],'long_missiles',{'zelazo':12,'ropa_naftowa':28,'chip_natsyt':2},120,1,1)])
 factory('armored','Fabryka wozów opancerzonych',[recipe(7,['armored'],'armored',{'zelazo':15,'ropa_naftowa':6},50,1,7)])
+# Fabryka wyrzutni rakiet (administrator, 29 Nov 2026): jeden poziom, 5 mld ROI z budżetu infrastruktury; wymaga technologii rakiet
+# krótkiego zasięgu (rakiety średniego i dalekiego zasięgu leżą za nią w drzewie, więc wystarcza dowolna z trzech). Produkcja na zlecenie
+# określonej liczby sztuk: 1 wyrzutnia / 3 dni Entendy, na sztukę 2 chipy kerbitowe, 12 żelaza i 5 ropy naftowej; pobór 75 e/dzień w czasie pracy.
+factory('launchers','Fabryka wyrzutni rakiet',[recipe(5,['short_missiles'],'launchers',{'chip_kerbit':2,'zelazo':12,'ropa_naftowa':5},75,1,3)])
 factory('chips','Fabryka chipów',[recipe(8,['chip_simple'],'chip_simple',{'zelazo':1,'srebro':1,'zloto':1},35,10,1),recipe(16,['chip_kerbit'],'chip_kerbit',{'kerbit':2,'srebro':2,'zloto':2},50,6,1),recipe(32,['chip_natsyt'],'chip_natsyt',{'natsyt':2,'srebro':3,'zloto':3},75,4,1),recipe(48,['chip_cemium_i'],'chip_cemium_i',{'cemium':3,'zloto':5,'srebro':4},100,1,1),recipe(64,['chip_cemium_ii'],'chip_cemium_ii',{'cemium':4,'kerbit':1,'natsyt':1,'zloto':7,'srebro':5},125,1,1)])
 # Fabryka rakiet z głowicą nuklearną (13 Nov 2026): 37,4 mld ROI z budżetu sił zbrojnych, budowa 31 dni Entendy; produkuje
 # wyłącznie na zamówienie (game.nuclear) — 1 rakieta / 14 dni, na sztukę 7 uranu, 37 żelaza i 1 chip cemium I; pobór 700 e/dzień w trakcie realizacji zamówienia (18 Nov 2026).

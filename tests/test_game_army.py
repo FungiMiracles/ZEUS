@@ -11,7 +11,7 @@ from models import Wojsko
 
 class GameArmyTests(FeatureTestCase):
     def setUp(self):
-        super().setUp()
+        FeatureTestCase.setUp(self)
         self.app.register_blueprint(army_bp)
         db.metadata.create_all(db.engine, tables=[Wojsko.__table__])
         db.session.add_all([
@@ -97,3 +97,40 @@ class ArmyBaseCountTests(FeatureTestCase):
         html = self.client.get('/game/sily-zbrojne').get_data(as_text=True)
         value = lambda label: re.search(label + r'</span></dt>\s*<dd>([^<]*)</dd>', html).group(1).strip()
         self.assertEqual((value('Liczba baz lądowych'), value('Liczba baz morskich'), value('Liczba baz powietrznych')), ('2', '0', '1'))
+
+
+class SidebarArmamentTests(FeatureTestCase):
+    """29 Nov 2026: skrzynie z uzbrojeniem pod surowcami w magazynie paska bocznego (cztery rzędy po trzy)."""
+    def setUp(self):GameArmyTests.setUp(self)
+    def test_armament_items_order_and_free_quantities(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from game import sidebar
+        army=SimpleNamespace(rakiety_krotkiego_zasiegu=30,rakiety_sredniego_zasiegu=0,rakiety_dalekiego_zasiegu=2,okrety_wojenne_ilosc=4,lotniskowce_ilosc=1,
+                             okrety_podwodne_ilosc=0,czolgi_ilosc=120,wozy_opancerzone_ilosc=10,wyrzutnie_rakiet_ilosc=7,mysliwce_ilosc=50,drony_ilosc=3)
+        with self.app.test_request_context(),patch('game.governance.army_for_country',return_value=army),\
+             patch('game.military_service.active_counts',return_value={'czolgi_ilosc':100,'wyrzutnie_rakiet_ilosc':5,'okrety_wojenne_ilosc':1}),\
+             patch('game.nuclear.total',return_value=3),patch('game.nuclear.loaded',return_value=2),patch('game.military_navy.carriers_at_sea',return_value=1),\
+             patch('sqlalchemy.orm.Session.scalars',return_value=[]):
+            items=sidebar.armament_items(db.session,1)
+        self.assertEqual([i['code'] for i in items],['short_missiles','medium_missiles','long_missiles','warships','carriers','submarines',
+                                                     'tanks','armored','launchers','fighters','drones','warheads'])
+        by={i['code']:i for i in items}
+        self.assertEqual((by['tanks']['quantity'],by['tanks']['total']),(20,120))        # czołgi w bazach nie leżą w magazynie
+        self.assertEqual(by['launchers']['quantity'],2);self.assertEqual(by['carriers']['quantity'],0)
+        self.assertEqual((by['warheads']['quantity'],by['warheads']['used']),(1,2))      # głowice w silosach
+        self.assertIn('RAKIETA%20KR%C3%93TKIEGO%20ZASI%C4%98GU.svg',by['short_missiles']['icon'])
+        self.assertIn('WYRZUTNIA%20RAKIET.svg',by['launchers']['icon'])
+
+    def test_sidebar_renders_armament_shelf_under_resources(self):
+        items=[{'code':'tanks','label':'Czołgi','icon':'/static/icons/CZOŁG.svg','quantity':20,'total':120,'used':100}]
+        self.app.context_processor(lambda:{'game_sidebar_warehouse':[{'code':'zelazo','label':'Żelazo','icon':'/static/icons/ŻELAZO.svg','quantity':5,'depletion_date':None}],
+                                           'game_sidebar_armament':items})
+        html=self.client.get('/game/sily-zbrojne').get_data(as_text=True)
+        self.assertIn('sidebar-armament',html);self.assertLess(html.index('Żelazo: 5'),html.index('Uzbrojenie'))
+        self.assertIn('W bazach, misjach i armiach: 100',html);self.assertIn('Łącznie: 120',html)
+
+    def test_army_screen_uses_missile_icons_by_range(self):
+        html=self.client.get('/game/sily-zbrojne').get_data(as_text=True)
+        for name in ('RAKIETA%20KR%C3%93TKIEGO%20ZASI%C4%98GU.svg','RAKIETA%20%C5%9AREDNIEGO%20ZASI%C4%98GU.svg','RAKIETA%20DALEKIEGO%20ZASI%C4%98GU.svg','WYRZUTNIA%20RAKIET.svg'):
+            self.assertIn(name,html)
