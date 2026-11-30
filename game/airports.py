@@ -71,8 +71,15 @@ def _now_or(now):
     return now or game_now()
 
 
-def operational(airport, now):
-    return airport.removed_at is None and (airport.health or 0) > 0 and airport.ready_at <= now
+def operational(airport, now, stopped=None):
+    if not (airport.removed_at is None and (airport.health or 0) > 0 and airport.ready_at <= now):
+        return False
+    # 30 Nov 2026 (WYM0007): lotnisko wyłączone przy deficycie energii nie działa
+    if stopped is None:
+        from sqlalchemy.orm import object_session
+        session = object_session(airport)
+        stopped = stopped_ids(session) if session is not None else set()
+    return airport.id not in stopped
 
 
 # ---------- miasta ----------
@@ -255,11 +262,42 @@ def set_suspension(user_id, data):
 
 # ---------- połączenia i dochody ----------
 
+RESIDENTS_PER_ENERGY = 10000   # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): lotnisko pobiera 1 E dziennie na 10 000 mieszkańców miasta
+
+
+def energy_need(population):
+    return Decimal(int(population or 0)) / RESIDENTS_PER_ENERGY
+
+
+def energy_items(session, country, now=None):
+    """[(id lotniska, dzienne zużycie energii)] dla ukończonych, sprawnych lotnisk państwa."""
+    if not _tables_ready(session):
+        return []
+    now = _now_or(now)
+    rows = [(row.id, row.miasto_id) for row in session.scalars(select(Airport).where(Airport.panstwo_id == country, Airport.removed_at.is_(None),
+                                                                                      Airport.health > 0, Airport.ready_at <= now).order_by(Airport.id))]
+    populations = _populations(session, [city for _, city in rows]) if rows else {}
+    return [(id, energy_need(populations.get(city, 0))) for id, city in rows]
+
+
+def energy_demand(session, country, now=None, exclude=()):
+    """Dzienne zużycie energii przez czynne lotniska państwa (bez wyłączonych przy deficycie — `exclude`)."""
+    return sum((energy for id, energy in energy_items(session, country, now) if id not in exclude), Decimal(0))
+
+
+def stopped_ids(session):
+    """30 Nov 2026 (WYM0007): lotniska wyłączone z powodu deficytu energii."""
+    from game.industry_service import shutdown_ids
+    return shutdown_ids(session, 'airport')
+
+
 def active_airports(session, now=None):
     if not _tables_ready(session):
         return []
     now = _now_or(now)
-    return list(session.scalars(select(Airport).where(Airport.removed_at.is_(None), Airport.health > 0, Airport.ready_at <= now).order_by(Airport.id)))
+    stopped = stopped_ids(session)   # 30 Nov 2026: lotnisko wyłączone przy deficycie energii nie obsługuje połączeń
+    return [a for a in session.scalars(select(Airport).where(Airport.removed_at.is_(None), Airport.health > 0, Airport.ready_at <= now).order_by(Airport.id))
+            if a.id not in stopped]
 
 
 def suspended_pairs(session):
@@ -329,7 +367,7 @@ def airport_data(session, airport, country=None, now=None, names=None):
     return {'id': airport.id, 'countryId': airport.panstwo_id, 'country': countries.get(airport.panstwo_id, ''), 'regionId': str(airport.region_id),
             'cityId': airport.miasto_id, 'cityName': cities.get(airport.miasto_id, ''), 'name': airport.name,
             'position': [airport.map_x, airport.map_y], 'health': airport.health, 'completed': done, 'progress': progress,
-            'operational': operational(airport, now), 'startsAt': stamp(airport.starts_at), 'readyAt': stamp(airport.ready_at),
+            'operational': operational(airport, now), 'powerOff': airport.id in stopped_ids(session), 'startsAt': stamp(airport.starts_at), 'readyAt': stamp(airport.ready_at),
             'renamedAt': stamp(airport.renamed_at), 'renameAvailableAt': stamp(rename_available_at(airport)),
             'canRename': airport.removed_at is None and (rename_available_at(airport) is None or rename_available_at(airport) <= now),
             'own': country is not None and controller_id(session, airport.panstwo_id) == country}

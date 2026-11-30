@@ -191,8 +191,15 @@
     });
 
     // ---------- znaczniki lotnisk przy miastach ----------
+    const STOP_ICON = '/static/icons/STOP.svg';
     function airportContent(airport) {
-        const box = tip(airport.name, airport.completed ? `${airport.cityName} · port lotniczy czynny` : `${airport.cityName} · w budowie`, config.airplaneIcon);
+        const box = tip(airport.name, !airport.completed ? `${airport.cityName} · w budowie` : airport.powerOff ? `${airport.cityName} · wyłączony — brak energii` : `${airport.cityName} · port lotniczy czynny`, config.airplaneIcon);
+        // 30 Nov 2026 (ZEUS-GAME-0001 / WYM0007): lotnisko zatrzymane przy deficycie energii
+        if (airport.powerOff) {
+            const row = make('div', null, 'airport-tip-stop');
+            row.append(image(STOP_ICON), make('span', 'Zatrzymane z powodu braku energii — wznowi pracę po zwiększeniu produkcji prądu.'));
+            box.append(row);
+        }
         if (!airport.completed) {
             const row = make('div', null, 'airport-tip-progress');
             row.append(image(config.craneIcon), make('span', `Budowa: ${airport.progress}%`), make('small', `ukończenie ${dateText(airport.readyAt)} (Entenda)`));
@@ -219,7 +226,8 @@
             const badge = make('div', null, 'airport-map-badge' + (airport.completed ? '' : ' airport-map-building'));
             badge.append(image(config.airplaneIcon));
             if (!airport.completed) badge.append(image(config.craneIcon, 'airport-map-crane'));
-            const label = airport.completed ? airport.name : `${airport.name} — budowa ${airport.progress}%`;
+            if (airport.powerOff) badge.append(image(STOP_ICON, 'airport-map-stop'));
+            const label = !airport.completed ? `${airport.name} — budowa ${airport.progress}%` : airport.powerOff ? `${airport.name} — zatrzymane (brak energii)` : airport.name;
             const marker = L.marker([airport.position[1], airport.position[0]], {pane: 'infrastructureAirports', title: label, alt: label, riseOnHover: true,
                 icon: L.divIcon({html: badge, className: 'airport-map-marker', iconSize: [30, 30], iconAnchor: [-7, 15]})}).addTo(layer);
             if (window.GameRegionTooltip) window.GameRegionTooltip.bind(marker, () => airportContent(airport), {className: 'airport-leaflet-tooltip'});

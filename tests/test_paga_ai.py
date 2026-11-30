@@ -110,7 +110,8 @@ class AiTests(unittest.TestCase):
         result=self.call('game_messages.detail:GET',path={'message_id':message.id})
         self.assertEqual(result['status'],200)
         self.assertIn('Wiadomość skierowana',str(result))
-    def test_same_build_operation_and_ownership_validation_as_player(self):
+    @patch('game.industry_service.require_idle_power')   # 30 Nov 2026: kontrola energii (WYM0006) — test_energy_game0001
+    def test_same_build_operation_and_ownership_validation_as_player(self,_power):
         result=self.call('game_infrastructure.industry_change:POST',{'action':'build','category':'factory','kind':'chips','level':1,'region_id':1,'x':10,'y':10})
         self.assertEqual(result['status'],200,result)
         self.assertEqual(db.session.query(AmmunitionFactory).count(),1)
@@ -327,7 +328,8 @@ class AiTests(unittest.TestCase):
 
     # Production test: grid with enough energy (since 10 Nov 2026 a deficit stops factories; see test_infrastructure_effects).
     @patch('game.industry_service.powered_factories',new=lambda session,factories,production,resident:{f.id for f in factories})
-    def test_factory_production_through_player_state_consumes_inputs(self):
+    @patch('game.industry_service.require_idle_power')   # 30 Nov 2026: kontrola energii (WYM0006) — test_energy_game0001
+    def test_factory_production_through_player_state_consumes_inputs(self,_power):
         from test_game_military import NOW
         from game.commerce_models import ResourceStock
         from game.research_models import ResearchAccount

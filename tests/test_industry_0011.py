@@ -33,9 +33,13 @@ class IndustryTests(CommerceFixture):
         for target in ['game.research_service.game_now','game.research.game_now','game.industry_service.game_now','game.finance_service.game_now']:
             p=patch(target,return_value=NOW);p.start();self.addCleanup(p.stop)
 
-    def operation(self,action='build',order=True,instant=True,**values):
+    def operation(self,action='build',order=True,instant=True,power_check=False,**values):
         data=dict(action=action,category='factory',kind='chips',level=1,region_id=1,x=10,y=10,request_id=str(uuid4()));data.update(values)
-        id=change_industry(1,data)
+        # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0006): budowa fabryki wymaga energii na jej pobór bez produkcji. Starsze testy sprawdzają
+        # inne reguły (państwo testowe nie ma elektrowni), więc domyślnie pomijają tę kontrolę — sprawdza ją test_energy_game0001.
+        if power_check or action!='build' or data['category']!='factory':id=change_industry(1,data)
+        else:
+            with patch('game.industry_service.require_idle_power'):id=change_industry(1,data)
         # 29 Nov 2026: budowa i rozbudowa elektrowni oraz rozbudowa kopalni trwają (1 dzień na 1 mld ROI) — starsze testy
         # sprawdzają inne reguły, więc domyślnie obiekt kończy budowę/rozbudowę od razu (czasy: BuildTimeTests).
         if instant and action in ('build','upgrade') and data['category'] in ('power','mine'):
@@ -251,7 +255,8 @@ class IndustryTests(CommerceFixture):
         self.operation(kind='interceptor_ammo');self.add_stock('zelazo',5);self.add_stock('ropa_naftowa',5)
         with patch('game.industry_service.economy',return_value={'population':12500000}):
             balance=energy_balance(db.session,1);self.assertEqual(balance['residents'],'125');self.assertEqual(balance['demand'],'155')   # 18 Nov 2026: fabryka amunicji przeciwrakietowej 30 e/dzień
-            self.assertEqual(balance['consumption'],'125');self.assertEqual(balance['stoppedFactories'],1);self.assertFalse(balance['sufficient'])
+            # 30 Nov 2026 (WYM0001): fabryka wyłączona przy deficycie pobiera połowę mocy (30 // 2 = 15)
+            self.assertEqual(balance['consumption'],'140');self.assertEqual(balance['stoppedFactories'],1);self.assertFalse(balance['sufficient'])
             settle_industry(db.session,1,NOW+timedelta(days=1));db.session.commit()
         self.assertEqual(db.session.get(ResearchAccount,1).ammunition,0,'no energy, no production')
 

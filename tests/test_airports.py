@@ -262,6 +262,11 @@ class AirTradeTests(CommerceFixture):
 
 
 class Paga2AirportTests(unittest.TestCase):
+    def setUp(self):
+        # 30 Nov 2026 (WYM0008): sprawdzanie energii przed budową (game.paga2.planner.energy_first) testuje test_energy_game0001;
+        # tutaj — reguły opłacalności przy wystarczającej energii.
+        p = patch('game.paga2.planner.energy_first', return_value=(True, []));p.start();self.addCleanup(p.stop)
+
     def ctx(self, available=5e9):
         return NS(traits={'fiscal_conservatism': 50}, available=lambda sector: available)
 

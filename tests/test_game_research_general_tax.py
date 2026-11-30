@@ -180,7 +180,8 @@ class ResearchTests(MilitaryFixture):
         self.unlock()
         from game.commerce_models import ResourceStock
         db.session.add_all([ResourceStock(panstwo_id=1,resource=code,quantity=100) for code in ('zelazo','ropa_naftowa')]);db.session.commit()
-        with patch('game.military_geography.region_contains',return_value=True):
+        # 30 Nov 2026: kontrolę energii przy budowie fabryki (WYM0006) sprawdza test_energy_game0001
+        with patch('game.military_geography.region_contains',return_value=True),patch('game.industry_service.require_idle_power'):
             with self.assertRaises(FinanceError):self.change_research('factory',region_id=2,x=10,y=20)
             data=self.change_research('factory',region_id=1,x=10,y=20);change_research(1,data)
         self.assertEqual(db.session.query(AmmunitionFactory).count(),1)

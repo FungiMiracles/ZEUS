@@ -59,9 +59,15 @@ class EnergyTests(unittest.TestCase):
         small,large=energies[0],energies[-1];self.assertLess(small[0],large[0])
         ids={kind:self.base.operation(kind=kind) for _,kind in (small,large)};self.base.refresh()
         factories=list(db.session.scalars(select(AmmunitionFactory)))
+        # 30 Nov 2026 (WYM0001/WYM0007): obie fabryki pobierają co najmniej połowę mocy (zaokrągloną w dół) także po wyłączeniu,
+        # więc wyłączenie produkcji oszczędza tylko różnicę między pełnym poborem a połową.
+        # (fabryka na zamówienie — tu największy odbiorca — nie ma poboru we wstrzymaniu; idle_energy to uwzględnia)
+        from game.industry_service import idle_energy
+        half_small,half_large=(idle_energy(next(f for f in factories if f.id==ids[kind])) for _,kind in (small,large))
         with patch('game.industry_service.factory_can_work',return_value=True):
-            self.assertEqual(powered_factories(db.session,factories,small[0],Decimal(0)),{ids[small[1]]},'the largest consumer stops first')
+            self.assertEqual(powered_factories(db.session,factories,small[0]+half_large,Decimal(0)),{ids[small[1]]},'the largest consumer stops first')
             self.assertEqual(powered_factories(db.session,factories,small[0]+large[0],Decimal(0)),set(ids.values()))
+            self.assertEqual(powered_factories(db.session,factories,half_small+half_large,Decimal(0)),set())
             self.assertEqual(powered_factories(db.session,factories,0,Decimal(0)),set())
         factory=db.session.get(AmmunitionFactory,ids[small[1]]);factory.running=True;factory.ever_worked=True;db.session.commit()
         with patch('game.industry_service.factory_can_work',return_value=True),patch('game.industry_service.economy',return_value={'population':0}):

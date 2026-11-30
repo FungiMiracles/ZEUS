@@ -22,6 +22,7 @@ PATH = '/game/lotniska/zmien'
 MAX_AIRPORTS = 3
 MAX_PAYBACK_CYCLES = 12
 FIRST_AIRPORT_SHARE = .2
+ENERGY_RESIDENTS = 10000   # game.airports.RESIDENTS_PER_ENERGY
 
 
 def airport_screen(ctx):
@@ -62,6 +63,11 @@ def build_options(ctx, screen):
         if payback > limit:
             return []
         note = f'Dochód z połączeń co najmniej {income/1e9:.2f} MLD na cykl, zwrot po {payback:.1f} cyklu(ach).'
+    # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): lotnisko pobiera 1 E dziennie na 10 000 mieszkańców miasta — najpierw energetyka
+    from game.paga2.planner import energy_first
+    ready, energy_options = energy_first(ctx, int(city.get('population') or 0) / ENERGY_RESIDENTS, f'port lotniczy w mieście {city["name"]}')
+    if not ready:
+        return energy_options
     base = 3.0 + (max(0.0, (limit - payback) / limit) * 3 if payback is not None else 0.5) + trade_bonus(ctx)
     return [Option(key=f'airport:build:{city["id"]}', domain='economy', action='AIRPORT_BUILD',
                    label=f'Port lotniczy w mieście {city["name"]}',
@@ -79,6 +85,9 @@ def propose(ctx):
 
 
 def execute(ctx, option):
+    if option.action == 'PLAN_START':   # 30 Nov 2026: plan rozbudowy energetyki przed budową lotniska
+        from game.paga2.planner import execute as plan_execute
+        return plan_execute(ctx, option)
     if option.action != 'AIRPORT_BUILD':
         return {'status': 400, 'error': 'Nieznana operacja lotniskowa.'}
     p = option.payload

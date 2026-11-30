@@ -21,6 +21,9 @@ from game.paga2.engine import Adapter, register
 from game.paga2.scoring import Option
 from game.paga2.finance import result, relation_factor
 from game.rail import main_network
+from game.paga2.planner import energy_first
+
+ENERGY_PER_KM = 0.05   # game.rail.ENERGY_PER_KM
 
 MAX_BUILDING = 5          # jednocześnie budowane własne linie (najwyżej jedna nowa na przebieg)
 CANDIDATES = 2            # wycen (zapytań) na przebieg
@@ -200,6 +203,11 @@ def build_options(ctx, screen):
         payback = cost / income if income else float('inf')
         if payback > limit or cost > available * .6:
             continue
+        # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): linia pobiera 0,05 E/km dziennie — najpierw energetyka
+        ready, energy_options = energy_first(ctx, float(quote['distanceKm']) * ENERGY_PER_KM, f'linia {city["name"]} – {target["name"]}')
+        if not ready:
+            options.extend(o for o in energy_options if all(o.key != x.key for x in options))
+            continue
         options.append(Option(key=f'rail:build:{city["id"]}:{target["id"]}', domain='economy', action='RAIL_BUILD',
                               label=f'Linia kolejowa {city["name"]} – {target["name"]} ({float(quote["distanceKm"]):.0f} km)',
                               effects={'infrastructure': .9, 'financial_stability': .5, 'trade': .3},
@@ -265,6 +273,12 @@ def international_options(ctx, screen):
         payback = cost / gain if gain else float('inf')
         if payback > limit or cost > available * .6:
             continue
+        # 30 Nov 2026 (WYM0008): zużycie energii własnego odcinka linii — najpierw energetyka
+        own_km = float(((quote.get('shares') or {}).get(str(ctx.country_id)) or {}).get('distanceKm') or quote['distanceKm'])
+        ready, energy_options = energy_first(ctx, own_km * ENERGY_PER_KM, f'linia {city["name"]} – {target["name"]}')
+        if not ready:
+            options.extend(o for o in energy_options if all(o.key != x.key for x in options))
+            continue
         name = (screen.get('countries') or {}).get(str(neighbor), f'państwo {neighbor}')
         options.append(Option(key=f'rail:international:{city["id"]}:{target["id"]}', domain='economy', action='RAIL_INTERNATIONAL', target=neighbor,
                               label=f'Wniosek o wspólną linię {city["name"]} – {target["name"]} ({name}, {float(quote["distanceKm"]):.0f} km)',
@@ -291,6 +305,9 @@ def propose(ctx):
 
 def execute(ctx, option):
     p = option.payload
+    if option.action == 'PLAN_START':   # 30 Nov 2026: plan rozbudowy energetyki przed budową linii (game.paga2.planner.energy_first)
+        from game.paga2.planner import execute as plan_execute
+        return plan_execute(ctx, option)
     if option.action in ('RAIL_ACCEPT', 'RAIL_REJECT'):
         status, data = ctx.call('/game/kolej/zmien', json={'action': 'accept' if option.action == 'RAIL_ACCEPT' else 'reject', 'line_id': p['line_id']})
         return result(status, data)

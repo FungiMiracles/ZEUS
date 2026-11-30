@@ -93,7 +93,15 @@ def run_commerce_tick(app):
         with Session(db.engine) as session:
             from game.industry_models import PowerPlant
             from game.research_models import AmmunitionFactory
-            countries=sorted(set(session.scalars(select(Mine.panstwo_id).distinct()))|set(session.scalars(select(PowerPlant.panstwo_id).distinct()))|set(session.scalars(select(AmmunitionFactory.panstwo_id).distinct())))
+            countries=set(session.scalars(select(Mine.panstwo_id).distinct()))|set(session.scalars(select(PowerPlant.panstwo_id).distinct()))|set(session.scalars(select(AmmunitionFactory.panstwo_id).distinct()))
+            # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0007): także państwa, które mają tylko lotniska lub kolej (bilans energii i wyłączenia)
+            from sqlalchemy import inspect
+            from game.airport_models import Airport
+            from game.rail_models import RailLine
+            if inspect(session.connection()).has_table(Airport.__tablename__):countries|=set(session.scalars(select(Airport.panstwo_id).where(Airport.removed_at.is_(None)).distinct()))
+            if inspect(session.connection()).has_table(RailLine.__tablename__):
+                for a,b in session.execute(select(RailLine.initiator_id,RailLine.partner_id).where(RailLine.status=='ACTIVE').distinct()):countries|={a}|({b} if b else set())
+            countries=sorted(countries)
         for country_id in countries:
             with Session(db.engine) as session,session.begin():
                 from game.research_service import settle_production

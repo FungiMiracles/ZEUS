@@ -70,10 +70,16 @@ def add_output(session,country,code,count):
 def factory_can_work(session,f):
     if FACTORIES[f.kind].get('on_demand'):return False   # 13 Nov 2026: fabryka rakiet atomowych produkuje tylko na zamówienie (game.nuclear)
     return f.removed_at is None and f.health>0 and not f.paused and (FACTORIES[f.kind].get('on_demand') or (f.production_target or 0)>0) and (f.production_progress>0 or has_inputs(session,f.panstwo_id,FACTORIES[f.kind]['levels'][f.level-1]['inputs']))
+def factory_energy(f):
+    """Pobór energii fabryki w trakcie produkcji (e/dzień)."""
+    return Decimal(str(FACTORIES[f.kind]['levels'][f.level-1]['energy']))
 def idle_energy(f):
-    """22 Nov 2026: wstrzymana (sprawna) fabryka pobiera połowę energii z czasu pracy; fabryki na zamówienie — bez zmian."""
-    if f.removed_at is not None or f.health<=0 or not f.paused or FACTORIES[f.kind].get('on_demand'):return Decimal(0)
-    return Decimal(str(FACTORIES[f.kind]['levels'][f.level-1]['energy']))/2
+    """Pobór energii sprawnej fabryki, która nie produkuje (wstrzymana: brak zlecenia, brak surowców, wyłączona przy deficycie).
+    22 Nov 2026: połowa poboru z czasu pracy dla fabryk wstrzymanych ręcznie / po zleceniu.
+    30 Nov 2026 (ZEUS-GAME-0001 / WYM0001, WYM0002): połowa poboru, zaokrąglona w dół do pełnych jednostek, dla KAŻDEJ
+    zbudowanej, sprawnej fabryki, która nie produkuje. Fabryki na zamówienie (rakiety nuklearne) — bez zmian (game.nuclear)."""
+    if f.removed_at is not None or f.health<=0 or FACTORIES[f.kind].get('on_demand'):return Decimal(0)
+    return Decimal(int(factory_energy(f)//2))
 def finish_order(session,country,f,rule):
     f.paused=True;f.production_target=None;f.running=False
     notify(session,country,FACTORIES[f.kind]['label']+f' #{f.id}: zlecenie produkcji zrealizowane — fabryka przeszła w stan wstrzymania.')
@@ -102,7 +108,8 @@ def settle_industry(session,country,now=None):
                if not FACTORIES[f.kind].get('on_demand')]   # produkcja na zamówienie rozliczana w game.nuclear.settle_orders
     # Event times are anchored to each object's own commissioning time.
     from game.mining_service import extract_country
-    resident=base_demand(session,country)
+    fixed=resident_demand(session,country)+on_demand_energy(session,country)
+    airports,rail=transport_items(session,country)
     while True:
         times=[f.produced_at+DAY for f in factories]+[p.checked_at+DAY for p in plants]
         moment=min(times) if times else now+DAY
@@ -118,7 +125,7 @@ def settle_industry(session,country,now=None):
                 if rule['fuel']:consume(session,country,{rule['fuel']:rule['amounts'][p.level-1]})
                 p.ever_worked=True
             p.running=active;p.checked_at+=DAY
-        powered=powered_factories(session,factories,sum(plant_output(session,p) for p in plants if p.running),resident+sum((idle_energy(f) for f in factories),Decimal(0)))
+        powered=balance_grid(session,factories,sum(plant_output(session,p) for p in plants if p.running),fixed,airports,rail)[0]
         for f in factories:
             if f.produced_at+DAY>moment:continue
             workable=factory_can_work(session,f);active=workable and f.id in powered;rule=FACTORIES[f.kind]['levels'][f.level-1]
@@ -137,11 +144,13 @@ def settle_industry(session,country,now=None):
                         f.production_target=int(f.production_target or 0)-1
                 f.ever_worked=True
                 if f.production_target<=0:finish_order(session,country,f,rule);f.produced_at+=DAY;continue
-            elif f.running and f.ever_worked and not f.paused:
+            elif f.running and f.ever_worked and not f.paused and (not workable or not shutdowns_ready(session)):
+                # 30 Nov 2026: wyłączenie przy deficycie energii (i wznowienie) zgłasza sync_shutdowns
                 notify(session,country,FACTORIES[f.kind]['label']+f' #{f.id}: produkcja została wstrzymana — '+('brak energii w sieci (deficyt energii).' if workable else 'brak surowców lub uszkodzenie.'))
             f.running=active;f.produced_at+=DAY
         session.flush()
     for p in plants:complete_upgrade(p,now)
+    sync_shutdowns(session,country,now)   # 30 Nov 2026 (WYM0007): wyłączenia lotnisk / linii / fabryk przy deficycie energii
     extract_country(session,country,now)
     from game.nuclear import settle_orders
     settle_orders(session,country,now)
@@ -170,32 +179,167 @@ def on_demand_energy(session,country):
             total+=Decimal(str(FACTORIES[f.kind]['levels'][f.level-1]['energy']))
     return total
 
-def base_demand(session,country):
-    """Zużycie mieszkańców i fabryk na zamówienie — odejmowane od produkcji przed rozdziałem energii na fabryki."""
-    return resident_demand(session,country)+on_demand_energy(session,country)
+def shutdowns_ready(session):
+    from sqlalchemy import inspect
+    from game.industry_models import EnergyShutdown
+    key='energy_shutdowns_ready'
+    if key not in session.info:session.info[key]=inspect(session.connection()).has_table(EnergyShutdown.__tablename__)
+    return session.info[key]
 
-def powered_factories(session,factories,production,resident):
-    """Energy deficit rule: factories able to work stop from the largest energy consumer until the grid balances."""
+def shutdown_rows(session,country=None):
+    """Wiersze game_energy_shutdowns (tabela opcjonalna — bez niej: brak wyłączeń kolei i lotnisk)."""
+    if not shutdowns_ready(session):return []
+    from game.industry_models import EnergyShutdown
+    query=select(EnergyShutdown)
+    if country is not None:query=query.where(EnergyShutdown.panstwo_id==country)
+    return list(session.scalars(query))
+
+def shutdown_ids(session,kind,country=None,exclude_country=None):
+    """Id obiektów rodzaju `kind` wyłączonych z powodu deficytu energii (opcjonalnie: przez państwo / z pominięciem państwa)."""
+    if not shutdowns_ready(session):return set()
+    from game.industry_models import EnergyShutdown
+    query=select(EnergyShutdown.object_id).where(EnergyShutdown.kind==kind)
+    if country is not None:query=query.where(EnergyShutdown.panstwo_id==country)
+    if exclude_country is not None:query=query.where(EnergyShutdown.panstwo_id!=exclude_country)
+    return set(session.scalars(query))
+
+def transport_items(session,country):
+    """30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): odbiorcy energii w transporcie — lotniska (1 E / 10 000 mieszkańców miasta)
+    i odcinki państwa na ukończonych liniach kolejowych (0,05 E/km). Linie wyłączone przez drugie państwo linii nie pobierają
+    energii (stoją w całości) i nie są kandydatami do wyłączenia."""
+    from game.rail import energy_items as rail_items
+    from game.airports import energy_items as airport_items
+    if not shutdowns_ready(session):return airport_items(session,country),rail_items(session,country)
+    foreign=shutdown_ids(session,'rail',exclude_country=country)
+    return airport_items(session,country),[(id,e) for id,e in rail_items(session,country) if id not in foreign]
+
+def transport_demand(session,country):
+    """Zużycie kolei i lotnisk przy wszystkich obiektach czynnych (zapotrzebowanie)."""
+    airports,rail=transport_items(session,country)
+    return sum((e for _,e in rail),Decimal(0)),sum((e for _,e in airports),Decimal(0))
+
+def base_demand(session,country):
+    """Zużycie mieszkańców, fabryk na zamówienie, kolei i lotnisk — odejmowane od produkcji przed rozdziałem energii na fabryki."""
+    return resident_demand(session,country)+on_demand_energy(session,country)+sum(transport_demand(session,country),Decimal(0))
+
+def balance_grid(session,factories,production,fixed,airports,rail):
+    """30 Nov 2026 (ZEUS-GAME-0001 / WYM0007): bilansowanie sieci przy deficycie — w kolejności:
+    1. wyłączenie produkcji w fabrykach (od najbardziej energochłonnych; wyłączona fabryka pobiera połowę mocy),
+    2. wyłączenie lotnisk (od najbardziej energochłonnych), 3. wyłączenie linii kolejowych (od najdłuższych odcinków państwa).
+    Wyłączane jest tylko tyle obiektów, ile trzeba; nadwyżka po wyłączeniu transportu wraca do fabryk.
+    fixed — zużycie mieszkańców i fabryk na zamówienie. Zwraca (fabryki produkujące, wyłączone lotniska, wyłączone linie)."""
+    idle=sum((idle_energy(f) for f in factories),Decimal(0))
+    deficit=sum((e for _,e in airports),Decimal(0))+sum((e for _,e in rail),Decimal(0))-(Decimal(str(production))-fixed-idle)
+    off_airports,off_rail=set(),set()
+    for items,off in ((airports,off_airports),(rail,off_rail)):
+        for id,energy in sorted(items,key=lambda item:(-item[1],-item[0])):
+            if deficit<=0:break
+            off.add(id);deficit-=energy
+    # Wyłączenie dużego obiektu może dać nadwyżkę — najpierw wracają mniejsze wyłączone obiekty transportu (kolej przed lotniskami,
+    # bo ma pierwszeństwo), dopiero reszta nadwyżki trafia do fabryk (WYM0007 b: wyłączane tylko tyle, ile trzeba).
+    for items,off in ((rail,off_rail),(airports,off_airports)):
+        for id,energy in sorted(((i,e) for i,e in items if i in off),key=lambda item:(item[1],item[0])):
+            if energy<=-deficit:off.discard(id);deficit+=energy
+    transport=sum((e for id,e in airports if id not in off_airports),Decimal(0))+sum((e for id,e in rail if id not in off_rail),Decimal(0))
+    return powered_factories(session,factories,production,fixed+transport),off_airports,off_rail
+
+def grid_state(session,country,factories=None,plants=None):
+    """Bieżący stan sieci energetycznej państwa (produkcja sprawnych elektrowni)."""
+    if factories is None:factories=list(session.scalars(select(AmmunitionFactory).where(AmmunitionFactory.panstwo_id==country,AmmunitionFactory.removed_at.is_(None))))
+    if plants is None:plants=list(session.scalars(select(PowerPlant).where(PowerPlant.panstwo_id==country,PowerPlant.removed_at.is_(None))))
+    production=sum(plant_output(session,p) for p in plants if power_can_work(session,p))
+    resident=resident_demand(session,country);special=on_demand_energy(session,country)
+    airports,rail=transport_items(session,country)
+    powered,off_airports,off_rail=balance_grid(session,factories,production,resident+special,airports,rail)
+    return dict(production=production,resident=resident,special=special,airports=airports,rail=rail,factories=factories,
+                powered=powered,offAirports=off_airports,offRail=off_rail)
+
+def sync_shutdowns(session,country,now=None):
+    """Zapisuje wyłączenia wynikające z bieżącego bilansu (fabryki, lotniska, linie) i powiadamia gracza o wyłączeniu
+    oraz wznowieniu pracy (WYM0007 e, f). Bez tabeli game_energy_shutdowns — nic nie robi."""
+    if not shutdowns_ready(session):return
+    from game.industry_models import EnergyShutdown
+    now=now or game_now();state=grid_state(session,country)
+    factories={f.id:f for f in state['factories'] if not FACTORIES[f.kind].get('on_demand')}
+    wanted={('factory',id) for id,f in factories.items() if factory_can_work(session,f) and id not in state['powered']}
+    wanted|={('airport',id) for id in state['offAirports']}|{('rail',id) for id in state['offRail']}
+    rows={(row.kind,row.object_id):row for row in shutdown_rows(session,country)}
+    added=sorted(wanted-set(rows));removed=sorted(set(rows)-wanted)
+    if not added and not removed:return
+    for key in added:session.add(EnergyShutdown(panstwo_id=country,kind=key[0],object_id=key[1],since=now))
+    for key in removed:session.delete(rows[key])
+    session.flush();session.info.pop('energy_shutdowns_ready',None)
+    names=_shutdown_names(session,factories,added+removed)
+    def text(keys):
+        parts=[]
+        for kind,label in (('factory','produkcja w fabrykach'),('airport','lotniska'),('rail','linie kolejowe')):
+            items=[names.get((k,i),f'#{i}') for k,i in keys if k==kind]
+            # najwyżej 5 nazw na rodzaj (system_text ma 1000 znaków) — reszta jako liczba
+            if items:parts.append(f'{label}: '+', '.join(items[:5])+(f' oraz {len(items)-5} innych' if len(items)>5 else ''))
+        return '; '.join(parts)
+    if added:notify(session,country,('Deficyt energii — wyłączono, aby zbilansować sieć: '+text(added)+'. Obiekty wznowią pracę same po zwiększeniu produkcji energii.')[:1000])
+    # wznowienie tylko dla obiektów, które faktycznie znów pracują (nie: fabryka bez surowców, zniszczone lotnisko, usunięta linia)
+    live={('airport',id) for id,_ in state['airports']}|{('rail',id) for id,_ in state['rail']}|{('factory',id) for id in state['powered']}
+    resumed=[key for key in removed if key in live]
+    if resumed:notify(session,country,('Produkcja energii wystarcza — wznowiono pracę: '+text(resumed)+'.')[:1000])
+
+def _shutdown_names(session,factories,keys):
+    names={}
+    from game.airport_models import Airport
+    from game.rail_models import RailLine
+    from models import Miasto
+    for kind,id in keys:
+        if kind=='factory' and id in factories:names[(kind,id)]=FACTORIES[factories[id].kind]['label']+f' #{id}'
+        elif kind=='airport':
+            row=session.get(Airport,id)
+            if row:names[(kind,id)]=row.name
+        elif kind=='rail':
+            row=session.get(RailLine,id)
+            if row:
+                city=lambda c:session.scalar(select(Miasto.miasto_nazwa).where(Miasto.miasto_id==c)) or f'#{c}'
+                names[(kind,id)]=f'{city(row.city_a_id)} – {city(row.city_b_id)}'
+    return names
+
+def powered_factories(session,factories,production,base):
+    """Energy deficit rule: factories able to work stop from the largest energy consumer until the grid balances.
+    30 Nov 2026 (WYM0001/WYM0007): każda sprawna fabryka pobiera co najmniej połowę mocy (idle_energy), także wyłączona;
+    wyłączenie produkcji oszczędza więc różnicę między poborem w pracy a poborem we wstrzymaniu."""
     candidates=[f for f in factories if factory_can_work(session,f)]
-    energy=lambda f:Decimal(str(FACTORIES[f.kind]['levels'][f.level-1]['energy']))
-    available=Decimal(str(production))-resident;total=sum((energy(f) for f in candidates),Decimal(0))
+    idle=sum((idle_energy(f) for f in factories),Decimal(0))
+    extra=lambda f:factory_energy(f)-idle_energy(f)
+    available=Decimal(str(production))-base-idle;total=sum((extra(f) for f in candidates),Decimal(0))
     powered={f.id for f in candidates}
-    for f in sorted(candidates,key=lambda f:(-energy(f),-f.id)):
+    for f in sorted(candidates,key=lambda f:(-factory_energy(f),-f.id)):
         if total<=available:break
-        powered.discard(f.id);total-=energy(f)
+        powered.discard(f.id);total-=extra(f)
     return powered
+
+def factory_load(factories,working):
+    """Pobór fabryk: pełny dla produkujących (`working`), połowa dla pozostałych sprawnych."""
+    return sum((factory_energy(f) if f.id in working else idle_energy(f) for f in factories),Decimal(0))
+
+def minimum_demand(session,country,factories=None):
+    """Zużycie przy wyłączonej produkcji we wszystkich fabrykach — minimum potrzebne do utrzymania systemu energetycznego."""
+    if factories is None:
+        factories=list(session.scalars(select(AmmunitionFactory).where(AmmunitionFactory.panstwo_id==country,AmmunitionFactory.removed_at.is_(None))))
+    return base_demand(session,country)+sum((idle_energy(f) for f in factories),Decimal(0))
 
 def energy_balance(session,country):
     population=economy(session,country)['population'] or 0
     resident=Decimal(population)/100000
     factories=list(session.scalars(select(AmmunitionFactory).where(AmmunitionFactory.panstwo_id==country,AmmunitionFactory.removed_at.is_(None))))
     plants=list(session.scalars(select(PowerPlant).where(PowerPlant.panstwo_id==country,PowerPlant.removed_at.is_(None))))
-    production=sum(plant_output(session,p) for p in plants if power_can_work(session,p))
-    special=on_demand_energy(session,country)
-    idle=sum((idle_energy(f) for f in factories),Decimal(0))
-    powered=powered_factories(session,factories,production,resident+special+idle)
-    demand=resident+special+idle+sum(FACTORIES[f.kind]['levels'][f.level-1]['energy'] for f in factories if factory_can_work(session,f))
-    consumption=resident+special+idle+sum(FACTORIES[f.kind]['levels'][f.level-1]['energy'] for f in factories if f.id in powered)
+    grid=grid_state(session,country,factories,plants)
+    production=grid['production'];special=grid['special'];powered=grid['powered']
+    rail_all=sum((e for _,e in grid['rail']),Decimal(0));airports_all=sum((e for _,e in grid['airports']),Decimal(0))
+    rail=sum((e for id,e in grid['rail'] if id not in grid['offRail']),Decimal(0))
+    airports=sum((e for id,e in grid['airports'] if id not in grid['offAirports']),Decimal(0))
+    base=resident+special+rail_all+airports_all
+    workable={f.id for f in factories if factory_can_work(session,f)}
+    idle=sum((idle_energy(f) for f in factories if f.id not in powered),Decimal(0))
+    factories_now=special+factory_load(factories,powered)
+    demand=base+factory_load(factories,workable)
+    consumption=resident+rail+airports+factories_now
     stopped=sum(1 for f in factories if factory_can_work(session,f) and f.id not in powered)
     sources={kind:dict(production=0,consumption=0,extraction=0) for kind in POWER_PLANTS}
     for plant in plants:
@@ -218,8 +362,24 @@ def energy_balance(session,country):
             factor=extraction_time_factor(session.scalar(select(Region.region_stan_infra_kolejowej).where(Region.region_id==region)))
             effective=0 if factor is None else float((Decimal(rate)/factor).quantize(Decimal('0.01')))
             sources[kind]['extraction']+=min(effective,max(0,int(deposit)))
+    # 30 Nov 2026 (WYM0009): rozbicie zużycia — mieszkańcy, fabryki (w tym na zamówienie), kolej, lotniska
     return dict(consumption=str(consumption),production=str(production),residents=str(resident),idleFactories=str(idle),sufficient=production>=demand,sources=sources,
-                demand=str(demand),stoppedFactories=stopped)
+                demand=str(demand),stoppedFactories=stopped,stoppedAirports=len(grid['offAirports']),stoppedRail=len(grid['offRail']),minimum=str(base+sum((idle_energy(f) for f in factories),Decimal(0))),
+                breakdown=dict(residents=str(resident),factories=str(factories_now),rail=str(rail),airports=str(airports)))
+
+def require_idle_power(session,country,energy):
+    """30 Nov 2026 (ZEUS-GAME-0001 / WYM0006): nowa fabryka pobiera co najmniej połowę mocy także bez produkcji. Budowa jest
+    niemożliwa, gdy bieżąca dzienna produkcja elektrowni nie pokryje zużycia, którego nie da się wyłączyć (mieszkańcy, kolej,
+    lotniska, fabryki na zamówienie, wstrzymane fabryki) powiększonego o pobór nowej fabryki bez produkcji. Dotyczy gracza i PAGA2
+    (PAGA2 buduje przez ten sam endpoint)."""
+    plants=list(session.scalars(select(PowerPlant).where(PowerPlant.panstwo_id==country,PowerPlant.removed_at.is_(None))))
+    production=sum((Decimal(str(plant_output(session,p))) for p in plants if power_can_work(session,p)),Decimal(0))
+    needed=minimum_demand(session,country)+Decimal(int(Decimal(str(energy))//2))
+    if production<needed:
+        fmt=lambda v:f'{v:.2f}'.rstrip('0').rstrip('.').replace('.',',')
+        raise FinanceError(f'Za mało energii: fabryka nawet bez produkcji pobiera {fmt(Decimal(int(Decimal(str(energy))//2)))} e/dzień, '
+                           f'a dzienna produkcja elektrowni ({fmt(production)} e) nie pokryje minimalnego zużycia państwa ({fmt(needed)} e). '
+                           'Najpierw rozbuduj energetykę.')
 
 def current_budget(session,country,cost,environment=Decimal(0)):
     from game.budget_transfers import sector_balances
@@ -262,6 +422,8 @@ def change_industry(user_id,data):
             require_buildable(session,region,country)
             from game.nuclear import require_clear
             require_clear(session,x,y)   # 13 Nov 2026: strefa skażenia po uderzeniu atomowym
+            if category=='factory' and not FACTORIES[kind].get('on_demand'):
+                require_idle_power(session,country,FACTORIES[kind]['levels'][level-1]['energy'])
             if category=='factory' and kind=='shipyard':
                 from game.military_geography import naval_location_allowed
                 from game.military_flights import calibration
@@ -381,16 +543,30 @@ def change_industry(user_id,data):
                 session.add(IndustryMovement(panstwo_id=country,budget_id=budget.id,amount=environment,request_id=str(uuid5(NAMESPACE_URL,'industry-filter:'+key)),payload=data,sector=FILTER_SECTOR))
         return obj.id
 
+def upgrade_progress(obj,category,now=None):
+    """30 Nov 2026: postęp trwającej rozbudowy (%) — początek = koniec rozbudowy − czas wynikający z jej kosztu (1 dzień na 1 mld ROI)."""
+    if obj.upgrade_ready_at is None or obj.level>=3:return None
+    cost=MINE_RULES[obj.resource][2][obj.level]*1000000000 if category=='mine' else POWER_PLANTS[obj.kind]['costs'][obj.level]
+    span=timedelta(days=build_days(cost)).total_seconds();left=(obj.upgrade_ready_at-(now or game_now())).total_seconds()
+    return max(0,min(99,int((span-left)/span*100))) if span>0 else 99
+
 def object_data(obj,category,powered=None):
     if category=='factory':
         rule=FACTORIES[obj.kind];spec=rule['levels'][obj.level-1];label=rule['label'];icon=rule['icon'];health=obj.health
         workable=factory_can_work(__import__('sqlalchemy.orm',fromlist=['object_session']).object_session(obj),obj)
-        status='wstrzymana' if obj.paused else 'zniszczona' if obj.health<=0 else ('brak energii' if powered is not None and obj.id not in powered else 'pracuje') if workable else 'brak surowców'
+        # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0002): fabryka, która nie produkuje (brak zlecenia, brak surowców, wyłączenie przy
+        # deficycie energii), jest automatycznie „wstrzymana” i pobiera połowę mocy; wraca do pracy sama, gdy ustąpi przyczyna
+        # (surowce w magazynie, energia w sieci). Zlecenie produkcji nadal wznawia gracz / PAGA2.
+        if obj.health<=0:status,reason='zniszczona',None
+        elif obj.paused:status,reason='wstrzymana','brak zlecenia'
+        elif not workable:status,reason='wstrzymana','brak surowców'
+        elif powered is not None and obj.id not in powered:status,reason='wstrzymana','brak energii'
+        else:status,reason='pracuje',None
         from sqlalchemy.orm import object_session
         session=object_session(obj)
         missing={code:amount-available(session,obj.panstwo_id,code) for code,amount in spec['inputs'].items() if available(session,obj.panstwo_id,code)<amount} if obj.production_progress==0 else {}
         extra=dict(wasteFilter=bool(obj.waste_filter),degradation=int(obj.degradation_points or 0),
-                   wasteFilterCost=WASTE_FILTER_COSTS[obj.level-1] if not obj.waste_filter else None,paused=obj.paused,target=obj.production_target,idleEnergy=float(idle_energy(obj)),energy=spec['energy'],product=spec['product'],quantity=spec['quantity'],days=spec['days'],missingInputs=missing,ready=True,progress=100,effectiveQuantity=spec['quantity'] if status=='pracuje' else 0)
+                   wasteFilterCost=WASTE_FILTER_COSTS[obj.level-1] if not obj.waste_filter else None,paused=obj.paused,pauseReason=reason,target=obj.production_target,idleEnergy=float(idle_energy(obj)),currentEnergy=float(factory_energy(obj) if status=='pracuje' else idle_energy(obj)),energy=spec['energy'],product=spec['product'],quantity=spec['quantity'],days=spec['days'],missingInputs=missing,ready=True,progress=100,effectiveQuantity=spec['quantity'] if status=='pracuje' else 0)
     elif category=='power':
         rule=POWER_PLANTS[obj.kind];label=rule['label'];icon=rule['icon'];health=obj.health*100/3
         status='w budowie' if not power_ready(obj) else 'zniszczona' if obj.health==0 else 'uszkodzona' if obj.health<3 else 'pracuje' if power_can_work(__import__('sqlalchemy.orm',fromlist=['object_session']).object_session(obj),obj) else 'brak paliwa'
@@ -402,7 +578,7 @@ def object_data(obj,category,powered=None):
         built=power_ready(obj);stamp=lambda value:value.isoformat()+'Z' if value else None
         span=max(1,(obj.ready_at-obj.created_game_at).total_seconds()) if obj.ready_at else 1
         extra=dict(ready=built,readyAt=stamp(obj.ready_at),progress=100 if built else max(0,min(99,int((game_now()-obj.created_game_at).total_seconds()/span*100))),
-                   upgradeReadyAt=stamp(obj.upgrade_ready_at),upgradeLevel=obj.level+1 if obj.upgrade_ready_at else None,
+                   upgradeReadyAt=stamp(obj.upgrade_ready_at),upgradeLevel=obj.level+1 if obj.upgrade_ready_at else None,upgradeProgress=upgrade_progress(obj,'power'),
                    effectiveDailyProduction=output if status=='pracuje' else 0,dailyProduction=rule['production'][obj.level-1],
                    efficiencyPercent=int(energy_factor(region.region_stan_infra_energetycznej if region else 0)*100),repairCost=str((obj.investment*Decimal(3-obj.health)/3).quantize(Decimal('.01'))),
                    upgradeCost=rule['costs'][obj.level]+(FILTER_COSTS[obj.level]-FILTER_COSTS[obj.level-1] if obj.air_filter else 0) if obj.level<3 else None,
@@ -411,7 +587,7 @@ def object_data(obj,category,powered=None):
                    filterCost=FILTER_COSTS[obj.level-1] if obj.kind=='coal' and not obj.air_filter else None)
     else:
         from game.mining_service import mine_data
-        return {**mine_data(obj,game_now()),'upgradeReadyAt':obj.upgrade_ready_at.isoformat()+'Z' if obj.upgrade_ready_at else None,'upgradeLevel':obj.level+1 if obj.upgrade_ready_at else None,'category':'mine','kind':obj.resource,'icon':'KOPALNIA.svg','status':'w budowie' if obj.ready_at>game_now() else 'zniszczona' if obj.health<=0 else 'gotowa','refund':str(Decimal(MINE_RULES[obj.resource][2][obj.level-1]*1000000000)/4)}
+        return {**mine_data(obj,game_now()),'upgradeProgress':upgrade_progress(obj,'mine'),'upgradeReadyAt':obj.upgrade_ready_at.isoformat()+'Z' if obj.upgrade_ready_at else None,'upgradeLevel':obj.level+1 if obj.upgrade_ready_at else None,'category':'mine','kind':obj.resource,'icon':'KOPALNIA.svg','status':'w budowie' if obj.ready_at>game_now() else 'zniszczona' if obj.health<=0 else 'gotowa','refund':str(Decimal(MINE_RULES[obj.resource][2][obj.level-1]*1000000000)/4)}
     refund=Decimal(FACTORIES[obj.kind]['levels'][obj.level-1]['cost'] if category=='factory' else min(Decimal(POWER_PLANTS[obj.kind]['costs'][obj.level-1]),Decimal(obj.investment)))/4
     if category=='factory' and FACTORIES[obj.kind].get('on_demand'):
         # 13 Nov 2026: fabryka rakiet z głowicą nuklearną — budowa 31 dni, produkcja na zamówienie
@@ -436,7 +612,7 @@ def industry_state(session,country):
         deposits.setdefault(str(region),{})[codes[resource]]=int(amount or 0)
     plants=list(session.scalars(select(PowerPlant).where(PowerPlant.panstwo_id==country,PowerPlant.removed_at.is_(None))))
     factories=list(session.scalars(select(AmmunitionFactory).where(AmmunitionFactory.panstwo_id==country,AmmunitionFactory.removed_at.is_(None))))
-    powered=powered_factories(session,factories,sum(plant_output(session,p) for p in plants if power_can_work(session,p)),base_demand(session,country))
+    powered=grid_state(session,country,factories,plants)['powered']   # 30 Nov 2026: z bilansowaniem lotnisk i kolei (WYM0007)
     objects=[object_data(row,category,powered) for category,model in [('factory',AmmunitionFactory),('power',PowerPlant),('mine',Mine)] for row in session.scalars(select(model).where(model.panstwo_id==country,model.removed_at.is_(None)).order_by(model.id))]
     from game.foreign_mining import map_regions
     foreign=map_regions(session,country)

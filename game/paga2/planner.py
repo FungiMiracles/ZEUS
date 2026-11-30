@@ -88,13 +88,14 @@ def goal_label(goal):
         return label
     if kind=='mine':return MINE_RULES.get(code,(code,))[0]
     if kind=='power':return POWER_PLANTS.get(code,{}).get('label',code)
+    if kind=='energy':return f'Rozbudowa energetyki (+{code} jedn. energii na dzień)'
     if kind in ('recapture','conquer'):
         target,_,id=code.partition(':')
         return ('Odbicie ' if kind=='recapture' else 'Zdobycie ')+('miasta' if target=='city' else 'bazy')+f' #{id}'
     return goal
 
 
-PLANNER_KINDS=('tech','factory','mine','power')   # plany wojskowe (recapture/conquer) prowadzi moduł wojny
+PLANNER_KINDS=('tech','factory','mine','power','energy')   # 30 Nov 2026: energy — rozbudowa energetyki przed koleją / lotniskiem   # plany wojskowe (recapture/conquer) prowadzi moduł wojny
 
 
 def goal_traits(goal):
@@ -104,6 +105,7 @@ def goal_traits(goal):
     if kind=='factory':return {'industrialism':.7,'militarism':.6 if code in MILITARY_FACTORIES else 0,'ecology':-.3}
     if kind=='mine':return {'industrialism':.6,'ecology':-.4,'trade_propensity':.3 if code in ('zloto','srebro','kerbit','natsyt') else 0}
     if kind=='power':return {'industrialism':.4,'ecology':.6 if code in ('wind','solar') else -.6}
+    if kind=='energy':return {'industrialism':.4}
     if code in ('air_filters','waste_filters','environment_tech'):return {'ecology':.8}
     if code=='radar':return {'militarism':.4,'secrecy':.3}
     if goal in TRANSPORT_GOALS:return {'trade_propensity':.8,'industrialism':.3,'isolationism':-.3,'ambition':.2}   # 22 Nov 2026
@@ -115,7 +117,7 @@ def goal_categories(goal):
     if kind=='factory':code=factory_goal(code)[0]
     if kind=='factory' and code in MILITARY_FACTORIES:return {'imperialist':.6,'hegemonic':.4,'isolationist':.2}
     if kind in ('factory','mine'):return {'economic':.6}
-    if kind=='power':return {'economic':.3,'welfare':.2}
+    if kind in ('power','energy'):return {'economic':.3,'welfare':.2}
     return {'economic':.2}
 
 
@@ -339,8 +341,31 @@ def decompose(goal,h):
                 if not h.deposit_regions(rule['fuel']) and not h.stock.get(rule['fuel'],0):plan.impossible=f'Brak paliwa dla elektrowni: {RESOURCE_LABELS.get(rule["fuel"])}.'
                 else:supply(plan,rule['fuel'],h)
             plan.add(step(f'power:{code}','build_power',rule['label'],'ready' if ready else 'blocked',{'kind':code},cost=rule['costs'][0],sector='infrastructure'))
+    elif kind=='energy':
+        # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): nadwyżka energii co najmniej `code` jednostek dziennie (nowy odbiorca: kolej, lotnisko)
+        if energy(plan,float(code),h,'grid'):plan.add(step('energy:grid','energy','Wystarczająca produkcja energii','done'))
     else:plan.impossible=f'Nieznany rodzaj celu: {goal}.'
     return plan
+
+
+def energy_first(ctx,needed,label):
+    """30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): przed budową odbiorcy energii (linia kolejowa, lotnisko) PAGA2 sprawdza nadwyżkę
+    energii (produkcja − zapotrzebowanie, w tym kolej i lotniska). Przy braku zwraca (False, [opcja rozpoczęcia planu rozbudowy
+    energetyki]) — budowa czeka, a elektrownie powstają w pierwszej kolejności. Gdy plan energetyki już trwa — (False, [])."""
+    h=_holdings(ctx)
+    if h.energy_surplus()>=needed:return True,[]
+    with Session(db.engine) as session:
+        if session.scalar(select(Paga2Plan.id).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status=='ACTIVE',Paga2Plan.goal.like('energy:%')).limit(1)) is not None:
+            return False,[]
+    goal=f'energy:{max(1,math.ceil(needed))}'
+    evaluation=decompose(goal,h)
+    if evaluation.impossible or evaluation.done():return False,[]
+    cost=sum(s['cost'] for s in evaluation.steps if s['status'] in ('ready','blocked'))
+    return False,[Option(key=f'plan:new:{goal}',domain='planning',action='PLAN_START',label='Nowy plan: '+goal_label(goal),
+                         effects={'infrastructure':1.0},traits=goal_traits(goal),categories=goal_categories(goal),base=4.0,
+                         notes=[f'Najpierw energia: {label} zwiększy dzienne zużycie o {needed:.1f} jedn., a nadwyżka wynosi {h.energy_surplus():.1f}.',
+                                f'Szacowany koszt etapów: {cost/1e9:.1f} MLD ROI.']+[s['label'] for s in evaluation.steps][:6],
+                         payload={'goal':goal,'priority':None,'steps':evaluation.steps,'group':'plan:new'})]
 
 
 # ---------------- adapter silnika ----------------

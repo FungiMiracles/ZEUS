@@ -39,3 +39,14 @@ class PowerPlant(db.Model):
     ready_at=db.Column(db.DateTime)
     upgrade_ready_at=db.Column(db.DateTime)   # w trakcie rozbudowy elektrownia pracuje na dotychczasowym poziomie
     __table_args__=(db.CheckConstraint('health BETWEEN 0 AND 3 AND level BETWEEN 1 AND 3',name='ck_power_values'),{'mysql_engine':'InnoDB'})
+class EnergyShutdown(db.Model):
+    """30 Nov 2026 (ZEUS-GAME-0001 / WYM0007): obiekt wyłączony z powodu deficytu energii w państwie `panstwo_id`.
+    kind: 'factory' (wstrzymana produkcja), 'airport' (lotnisko nieczynne), 'rail' (cała linia między dwoma miastami nieczynna —
+    także dla drugiego państwa linii międzynarodowej). Wiersz znika po wznowieniu. Tabela opcjonalna (migracja energy_shutdowns_20261130)."""
+    __tablename__='game_energy_shutdowns'
+    id=db.Column(db.Integer,primary_key=True)
+    panstwo_id=db.Column(db.Integer,nullable=False,index=True)
+    kind=db.Column(db.String(16),nullable=False)
+    object_id=db.Column(db.Integer,nullable=False)
+    since=db.Column(db.DateTime,nullable=False)            # czas gry wyłączenia
+    __table_args__=(db.UniqueConstraint('panstwo_id','kind','object_id',name='uq_energy_shutdown'),db.Index('ix_energy_shutdown_kind_object','kind','object_id'),{'mysql_engine':'InnoDB'})

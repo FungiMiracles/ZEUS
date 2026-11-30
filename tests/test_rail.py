@@ -164,6 +164,11 @@ class RailDataTests(MilitaryFixture):
 
 
 class Paga2RailTests(unittest.TestCase):
+    def setUp(self):
+        # 30 Nov 2026 (WYM0008): sprawdzanie energii przed budową (game.paga2.planner.energy_first) testuje test_energy_game0001;
+        # tutaj — reguły opłacalności przy wystarczającej energii.
+        p = patch('game.paga2.rail.energy_first', return_value=(True, []));p.start();self.addCleanup(p.stop)
+
     def ctx(self, relation='Neutralne', war=False, available=5e9):
         return NS(country_id=2, traits={'fiscal_conservatism': 50},
                   situation={'relations': {1: {'relation_label': relation}}, 'at_war': [1] if war else []},

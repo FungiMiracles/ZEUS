@@ -24,14 +24,21 @@ function cityById(id){return state.cities.find(c=>c.id===id);}
 
 function railLine(path,line){
   const latlngs=path.map(p=>[p[1],p[0]]),group=L.layerGroup();
-  const building=line&&line.status==='ACTIVE'&&!line.completed,pending=line&&line.status==='PENDING',preview=!line;
-  const color=preview?'#b06d00':pending?'#7a8597':'#26313f';
+  const building=line&&line.status==='ACTIVE'&&!line.completed,pending=line&&line.status==='PENDING',preview=!line,off=line&&line.powerOff;
+  const color=preview?'#b06d00':pending||off?'#7a8597':'#26313f';
   // Tor jak na mapie: cienka linia i poprzeczne kreski (podkłady).
   L.polyline(latlngs,{pane:'railLines',color,weight:2,opacity:building||pending?.75:1,dashArray:pending?'6 5':null,interactive:false}).addTo(group);
   L.polyline(latlngs,{pane:'railLines',color,weight:7,opacity:building||pending?.55:.95,dashArray:'1.5 9',lineCap:'butt',interactive:false}).addTo(group);
   if(line){
     const hit=L.polyline(latlngs,{pane:'railLines',color:'#000',weight:14,opacity:0}).addTo(group);
     hit.bindTooltip(()=>lineTip(line),{...TIP,sticky:true});
+  }
+  // 30 Nov 2026 (ZEUS-GAME-0001 / WYM0007 d): cała linia zatrzymana z powodu braku energii — ikona STOP na środku linii
+  if(off){
+    const mid=latlngs[Math.floor(latlngs.length/2)];
+    const icon=make('div',null,'rail-stop');const img=make('img');img.src='/static/icons/STOP.svg';img.alt='Linia zatrzymana';icon.append(img);
+    L.marker(mid,{pane:'railCranes',icon:L.divIcon({html:icon,className:'rail-stop-marker',iconSize:[22,22],iconAnchor:[11,11]})})
+      .bindTooltip(()=>lineTip(line),{...TIP,offset:[0,-10]}).addTo(group);
   }
   if(building||pending){
     const mid=latlngs[Math.floor(latlngs.length/2)];
@@ -54,6 +61,7 @@ function tipBox(title,subtitle,rows,note){
 }
 function lineStatus(line){
   if(line.status==='PENDING')return line.awaitingMe?'Czeka na Twoją decyzję':`Czeka na zgodę: ${line.partner}`;
+  if(line.completed&&line.powerOff)return 'Linia zatrzymana — brak energii';
   if(line.completed)return 'Linia ukończona';
   if(line.status==='ACTIVE')return `Budowa torów: ${line.progress}%`;
   return 'Wniosek odrzucony';
@@ -63,7 +71,11 @@ function lineTip(line){
   const rows=[[cfg.railIcon,'Długość',km(line.distanceKm)],[cfg.moneyIcon,'Koszt całkowity',money(line.cost)]];
   if(line.partnerId&&share)rows.push([cfg.moneyIcon,'Twój udział',`${km(share.distanceKm)} · ${money(share.cost)}`]);
   if(line.status==='ACTIVE'&&!line.completed)rows.push([cfg.timeIcon,'Ukończenie',date(line.readyAt)]);
-  return tipBox(`${line.cityAName} – ${line.cityBName}`,lineStatus(line),rows,line.partnerId?`Linia międzynarodowa: ${line.initiator} – ${line.partner}.`:'');
+  const notes=[];if(line.powerOff)notes.push('Linia nie działa z powodu deficytu energii; wznowi pracę po zwiększeniu produkcji prądu.');
+  if(line.partnerId)notes.push(`Linia międzynarodowa: ${line.initiator} – ${line.partner}.`);
+  const box=tipBox(`${line.cityAName} – ${line.cityBName}`,lineStatus(line),rows,notes.join(' '));
+  if(line.powerOff){const stop=make('img');stop.src='/static/icons/STOP.svg';stop.alt='';stop.className='rail-tip-stop';box.querySelector('.mine-tip-head')?.prepend(stop);}
+  return box;
 }
 
 function drawLines(){
@@ -71,7 +83,7 @@ function drawLines(){
   for(const line of state.lines){if(line.status==='ACTIVE'||line.status==='PENDING')railLine(line.path,line).addTo(lineLayer);}
   if(currentQuote)railLine(currentQuote.path,null).addTo(lineLayer);
   // 19 Nov 2026: pociągi (120 km/h czasu gry) na ukończonych liniach — tworzone na nowo tylko, gdy zmienił się zestaw linii.
-  const done=state.lines.filter(l=>l.status==='ACTIVE'&&l.completed),key=done.map(l=>l.id).join(',');
+  const done=state.lines.filter(l=>l.status==='ACTIVE'&&l.completed&&!l.powerOff),key=done.map(l=>l.id).join(',');   // 30 Nov 2026: bez pociągów na liniach zatrzymanych
   if(window.GameRailTrains&&key!==trainKey){trainRun?.stop();trainKey=key;
     trainRun=window.GameRailTrains.trains(map,done,{pane:'railTrains',gameNow:state.gameNow,timeMultiplier:state.timeMultiplier,speed:state.trainSpeed});}
 }

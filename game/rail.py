@@ -510,9 +510,41 @@ def main_network(edges, population):
     return best, (best_key[0] if best_key else 0)
 
 
+ENERGY_PER_KM = Decimal('0.05')   # 30 Nov 2026 (ZEUS-GAME-0001 / WYM0008): pobór energii przez 1 km ukończonej linii na dzień
+
+
+def energy_items(session, country, now=None):
+    """[(id linii, dzienne zużycie energii przez odcinek państwa)] dla ukończonych linii państwa: 0,05 E na km
+    (przy liniach międzynarodowych — tylko odcinek państwa z `shares`)."""
+    from sqlalchemy import inspect
+    if not inspect(session.connection()).has_table(RailLine.__tablename__):
+        return []
+    now = now or game_now()
+    items = []
+    for line in session.scalars(select(RailLine).where(RailLine.status == 'ACTIVE', RailLine.ready_at <= now,
+                                                       or_(RailLine.initiator_id == country, RailLine.partner_id == country)).order_by(RailLine.id)):
+        share = next((v for v in (line.shares or {}).values() if int(v.get('countryId') or 0) == country), None)
+        if share:
+            items.append((line.id, Decimal(str(share.get('distanceKm') or 0)) * ENERGY_PER_KM))
+    return items
+
+
+def energy_demand(session, country, now=None, exclude=()):
+    """Dzienne zużycie energii przez kolej państwa (bez linii wyłączonych przy deficycie — `exclude`)."""
+    return sum((energy for id, energy in energy_items(session, country, now) if id not in exclude), Decimal(0))
+
+
+def stopped_line_ids(session):
+    """30 Nov 2026 (WYM0007): linie wyłączone z powodu deficytu energii (w którymkolwiek państwie linii)."""
+    from game.industry_service import shutdown_ids
+    return shutdown_ids(session, 'rail')
+
+
 def completed_edges(session, now=None):
     now = now or game_now()
-    return session.execute(select(RailLine.city_a_id, RailLine.city_b_id).where(RailLine.status == 'ACTIVE', RailLine.ready_at <= now)).all()
+    stopped = stopped_line_ids(session)   # 30 Nov 2026: linia wyłączona przy deficycie energii nie należy do sieci
+    rows = session.execute(select(RailLine.id, RailLine.city_a_id, RailLine.city_b_id).where(RailLine.status == 'ACTIVE', RailLine.ready_at <= now)).all()
+    return [(a, b) for id, a, b in rows if id not in stopped]
 
 
 def network(session, country, now=None):
@@ -591,7 +623,7 @@ def line_data(session, line, country, names):
     return {'id': line.id, 'cityA': line.city_a_id, 'cityB': line.city_b_id, 'cityAName': names.get(line.city_a_id, ''), 'cityBName': names.get(line.city_b_id, ''),
             'initiatorId': line.initiator_id, 'partnerId': line.partner_id, 'initiator': countries.get(line.initiator_id, ''), 'partner': countries.get(line.partner_id, ''),
             'path': line.path, 'distanceKm': str(line.distance_km), 'cost': str(line.cost), 'shares': line.shares, 'buildDays': line.build_days,
-            'status': line.status, 'completed': done, 'progress': progress,
+            'status': line.status, 'completed': done, 'progress': progress, 'powerOff': done and line.id in stopped_line_ids(session),
             'startsAt': line.starts_at.isoformat() + 'Z' if line.starts_at else None, 'readyAt': line.ready_at.isoformat() + 'Z' if line.ready_at else None,
             'own': line.initiator_id == country, 'awaitingMe': line.status == 'PENDING' and line.partner_id == country}
 
