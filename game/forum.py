@@ -395,6 +395,29 @@ def read_notifications():
 PRODUCTION_STOPPED = re.compile(r"^[^:\n]+ #\d+: (?:produkcja(?: energii)? (?:została )?wstrzymana|wydobycie zatrzymane)\b")
 
 
+# 30 Nov 2026: ekran docelowy powiadomienia systemowego według treści (wcześniej nierozpoznane trafiały na panel obrony).
+POWER_TARGET='/game/infrastruktura?tab=power'
+WAR_TARGET='/game/panel-wojenny'
+WAR_PREFIXES=('Wtargnięcie','Bitwa','Zakończono nasz atak','Posiłki dotarły','Wojska sojusznika','Wyzwoliliśmy','Nasze wojska zajęły',
+              'Odbiliśmy','Okupacja regionu','Odzyskaliśmy wszystkie','Okupant wycofał','Anektowaliśmy','Utraciliśmy bazę','Przejęliśmy bazę',
+              'Zawarcie pokoju','Armia zawrócona','Desant','Atak na statek','Twoja baza')
+WAR_PATTERNS=(re.compile(r'^Państwo .+ przeprowadziło atak'),re.compile(r'^Region .+ (jest okupowany|został anektowany)'),
+              re.compile(r'^Państwo .+ dołączyło do wojny'),re.compile(r'zatonął z desantem'))
+
+
+def system_target(text):
+    """Adres ekranu dla powiadomienia SYSTEM (None — reguły szczególne / domyślny panel obrony)."""
+    text=text or ''
+    # energia: deficyt i wznowienie (ZEUS-GAME-0001), fabryka wyłączona z braku prądu, elektrownia bez produkcji
+    if text.startswith(('Deficyt energii','Produkcja energii wystarcza','Elektrownia #')) or 'brak energii w sieci' in text or 'produkcja energii została wstrzymana' in text:
+        return POWER_TARGET
+    if production_stopped(text):return '/game/infrastruktura?tab='+('mines' if 'wydobycie zatrzymane' in text else 'factories')
+    if text.startswith('Kolej:'):return '/game/infrastruktura?tab=communication'
+    if text.startswith('Lotnisko:'):return '/game/infrastruktura?tab=air'
+    if text.startswith(WAR_PREFIXES) or any(pattern.search(text) for pattern in WAR_PATTERNS):return WAR_TARGET
+    return None
+
+
 def production_stopped(text):
     return bool(PRODUCTION_STOPPED.match(text or ""))
 
@@ -460,7 +483,8 @@ def open_notification(notification_id):
         if " zakupił/a " in (notification.system_text or "") and ("Cło portowe:" in (notification.system_text or "") or "Dostawa:" in (notification.system_text or "")):return redirect("/game/handel",code=303)
         if (notification.system_text or "").startswith("Obywatele nie są zadowoleni z wysokiej stawki podatku."):return redirect("/game/spoleczenstwo",code=303)
         if (notification.system_text or "").startswith("Droga:"):return redirect("/game/infrastruktura?tab=roads",code=303)
-        if production_stopped(notification.system_text):return redirect("/game/infrastruktura",code=303)
+        target=system_target(notification.system_text)
+        if target:return redirect(target,code=303)
         if (notification.system_text or "").startswith("Pożyczka:"):return redirect("/game/finanse#state-loans",code=303)
         if (notification.system_text or "").startswith("MFW:"):return redirect("/game/mfw",code=303)
         from game.intelligence_models import IntelligenceMission
@@ -471,7 +495,7 @@ def open_notification(notification_id):
             return redirect('/game/wywiad-wojskowy?raport='+str(mission.id),code=303)
         return redirect("/game/obrona-panstwa",code=303)
     if notification.notification_type == "INFRASTRUCTURE_COMPLETED":
-        return redirect(url_for("game_infrastructure.page"), code=303)
+        return redirect(url_for("game_infrastructure.page", tab="regions"), code=303)
     if notification.notification_type == "GENERATED_EVENT":
         snapshot = notification.generated_event
         if request.accept_mimetypes.best == "application/json":

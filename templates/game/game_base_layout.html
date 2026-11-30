@@ -28,6 +28,7 @@
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_notifications.css', v='20261116-dipl-1') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261130-bug-4') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_modern_dialogs.css', v='20261130-dlg-2') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_country_summary.css', v='20261023-1') }}">
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/section_icons.css', v='20261023-2') }}">
@@ -384,26 +385,31 @@
 {% endif %}
 
 <main class="game-main" id="main-content"><header class="game-section-header">{% include 'game/_page_heading.html' %}<div class="game-section-actions">{% block game_page_actions %}{% endblock %}</div></header>{% set funds = module_funds(game_active_page) if module_funds is defined and game_active_page is defined else none %}{% if funds %}{% include 'game/_module_funds.html' %}{% endif %}{% block content %}{% endblock %}</main>
-<dialog id="game-diplomacy-dialog" class="game-diplomacy-dialog" aria-labelledby="game-diplomacy-title">
-    <div class="game-diplomacy-head"><img id="game-diplomacy-flag" class="game-diplomacy-flag" alt="" hidden><h2 id="game-diplomacy-title">Dyplomacja</h2></div>
-    <p id="game-diplomacy-text"></p>
-    <p id="game-diplomacy-relation"></p>
-    <p id="game-diplomacy-status" role="status"></p>
-    <p id="game-diplomacy-date"></p>
-    <div class="game-diplomacy-buttons">
-        <button type="button" id="game-diplomacy-accept">Akceptuj</button>
-        <button type="button" id="game-diplomacy-reject">Odrzuć</button>
-        <button type="button" id="game-diplomacy-close">Zamknij</button>
+<dialog id="game-diplomacy-dialog" class="game-diplomacy-dialog game-modern-dialog" aria-labelledby="game-diplomacy-title">
+    {# 30 Nov 2026: nowa identyfikacja gry — granatowy nagłówek, jasna treść (jak „Panel administratora”) #}
+    <div class="gmd-heading game-diplomacy-head"><img src="{{ url_for('static', filename='icons/DYPLOMACJA.svg') }}" alt="" class="gmd-icon"><h2 id="game-diplomacy-title">Dyplomacja</h2></div>
+    <div class="gmd-body">
+        <div class="gmd-lead"><img id="game-diplomacy-flag" class="game-diplomacy-flag" alt="" hidden><p id="game-diplomacy-text"></p></div>
+        <p id="game-diplomacy-relation" class="gmd-highlight"></p>
+        <p id="game-diplomacy-status" role="status" class="gmd-status"></p>
+        <p id="game-diplomacy-date" class="gmd-meta"></p>
+    </div>
+    <div class="gmd-actions game-diplomacy-buttons">
+        <button type="button" id="game-diplomacy-close" class="gmd-secondary">Zamknij</button>
+        <button type="button" id="game-diplomacy-reject" class="gmd-danger">Odrzuć</button>
+        <button type="button" id="game-diplomacy-accept" class="gmd-primary">Akceptuj</button>
     </div>
 </dialog>
 <dialog id="game-intelligence-dialog" class="game-actions-dialog" aria-labelledby="game-intelligence-title">
 <h2 id="game-intelligence-title"></h2><p id="game-intelligence-result"></p><p id="game-intelligence-date"></p><dl id="game-intelligence-entries"></dl><button type="button" id="game-intelligence-close">Zamknij</button>
 </dialog>
-<dialog id="game-event-dialog" class="game-actions-dialog" aria-labelledby="game-event-title">
-    <h2 id="game-event-title">Generator Zdarzeń</h2>
-    <p id="game-event-date"></p><p id="game-event-content" class="game-preserve-lines"></p>
-    <div id="game-event-effects" class="game-event-effects"></div>
-    <button type="button" id="game-event-close">Zamknij</button>
+<dialog id="game-event-dialog" class="game-actions-dialog game-modern-dialog" aria-labelledby="game-event-title">
+    <div class="gmd-heading"><img src="{{ url_for('static', filename='icons/POWIADOMIENIE.svg') }}" alt="" class="gmd-icon"><h2 id="game-event-title">Generator Zdarzeń</h2></div>
+    <div class="gmd-body">
+        <p id="game-event-date" class="gmd-meta"></p><p id="game-event-content" class="game-preserve-lines"></p>
+        <div class="gmd-section"><span class="gmd-label">Skutki</span><div id="game-event-effects" class="game-event-effects"></div></div>
+    </div>
+    <div class="gmd-actions"><button type="button" id="game-event-close" class="gmd-primary">Zamknij</button></div>
 </dialog>
 <dialog id="game-mail-dialog" class="game-mail-dialog" aria-labelledby="game-mail-title"
         data-url="{{ url_for('game_messages.index') }}" data-recipients-url="{{ url_for('game_messages.addressees') }}" data-csrf="{{ game_csrf_token }}">

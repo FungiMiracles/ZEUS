@@ -253,7 +253,7 @@ class ConstructionTests(InfrastructureTests):
             self.login(1)
             response = self.post(path)
             self.assertEqual(response.status_code, 303)
-            self.assertTrue(response.location.endswith('/game/infrastruktura'))
+            self.assertTrue(response.location.endswith('/game/infrastruktura?tab=regions'))
             self.assertEqual(self.client.get('/game/forum/powiadomienia').json['unread_count'], 0)
 
     def test_production_stop_notifications_open_infrastructure_screen(self):
@@ -266,11 +266,13 @@ class ConstructionTests(InfrastructureTests):
         rows = [GameNotification(user_id=1, notification_type='SYSTEM', system_text=text) for text in texts]
         other = GameNotification(user_id=1, notification_type='SYSTEM', system_text='Państwo X przeprowadziło atak na cel: baza.')
         db.session.add_all(rows + [other]); db.session.commit()
-        for row in rows:
+        # 30 Nov 2026: konkretna zakładka — energia → Elektrownie, kopalnia → Kopalnie; atak → panel wojenny
+        expected = ['/game/infrastruktura?tab=power'] * 3 + ['/game/infrastruktura?tab=mines']
+        for row, target in zip(rows, expected):
             response = self.post(f'/game/forum/powiadomienia/{row.id}/otworz')
             self.assertEqual(response.status_code, 303)
-            self.assertTrue(response.location.endswith('/game/infrastruktura'), row.system_text)
-        self.assertFalse(self.post(f'/game/forum/powiadomienia/{other.id}/otworz').location.endswith('/game/infrastruktura'))
+            self.assertTrue(response.location.endswith(target), row.system_text)
+        self.assertTrue(self.post(f'/game/forum/powiadomienia/{other.id}/otworz').location.endswith('/game/panel-wojenny'))
 
     def test_completion_notification_rollback(self):
         from datetime import datetime
