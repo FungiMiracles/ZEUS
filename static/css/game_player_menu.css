@@ -15,24 +15,33 @@ html body.game-app.game-navy.game-civic .player-menu .player-menu-item.player-me
 html body.game-app.game-navy.game-civic .player-menu .player-menu-item.player-menu-danger:hover{background:#fdecea}
 .game-sidebar .sidebar-user .player-menu{flex:1 1 auto}
 .game-topbar .player-menu-items{left:auto;right:0}
-.bug-report-dialog{width:min(640px,calc(100vw - 32px));max-height:90vh;padding:0;border:0;border-radius:12px;box-shadow:0 20px 60px #0007;color:#1f2d3d}
-.bug-report-dialog::backdrop{background:#0b1a2d99}
-.bug-report-dialog form{display:flex;flex-direction:column;gap:14px;padding:20px 22px}
-.bug-report-head{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #dfe5ee}
-.bug-report-head img{width:30px;height:30px}
-.bug-report-head h2{margin:0;font-size:20px}
-.bug-report-section{display:flex;flex-direction:column;gap:6px}
-.bug-report-section label{font-weight:700;font-size:13px}
-.bug-report-section input,.bug-report-section textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #b9c4d3;border-radius:6px;font:inherit;font-size:14px;color:#1f2d3d;background:#fff}
-.bug-report-section textarea{resize:vertical;min-height:160px}
-.bug-report-counter{align-self:flex-end;color:#5d6b7e;font-size:11px}
-.bug-report-status{margin:0;padding:8px 10px;border-radius:6px;background:#eef3fa;font-size:13px}
-.bug-report-status.is-error{background:#fdecea;color:#8e1f14}
-.bug-report-status.is-success{background:#e3f6ea;color:#1d6b3c}
-.bug-report-actions{display:flex;justify-content:flex-end;gap:10px}
-html body.game-app .bug-report-actions button{min-height:36px;padding:7px 16px;border-radius:6px;font-size:13px;font-weight:700;width:auto;margin:0}
-html body.game-app .bug-report-actions .bug-report-cancel{background:#eef1f5;color:#1f2d3d;border:1px solid #c9d2de}
-html body.game-app .bug-report-actions .bug-report-submit{background:#1f3a5f;color:#fff;border:1px solid #1f3a5f}
+/* Okno „Zgłoś błąd” w nowej identyfikacji gry (jak #sidebar-admin-dialog) */
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog{--bug-navy:#1E3A5F;--bug-navy-light:#2b4f7c;--bug-line:#d3dce9;--bug-text:#24324a;--bug-muted:#4d5f78;
+  width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;background:#F0F4FA;color:var(--bug-text);border:1px solid var(--bug-line);border-radius:12px;box-shadow:0 24px 70px #0b1d3366;overflow:auto;color-scheme:light}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog::backdrop{background:#0b1d33a6;backdrop-filter:blur(2px)}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog form{display:block;margin:0;padding:0;gap:0;background:none}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-heading{display:flex;align-items:center;gap:10px;padding:14px 18px;background:linear-gradient(180deg,var(--bug-navy-light),var(--bug-navy));border-bottom:1px solid #0f2238}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-heading img{width:22px;height:22px;filter:brightness(0) invert(1)}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-heading h2{margin:0;padding:0;color:#fff;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;text-align:left;background:none;border:0}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-body{display:grid;gap:12px;padding:18px 18px 6px}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-intro{margin:0;color:var(--bug-muted);background:none;font-size:14px}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-section{display:grid;gap:6px;margin:0;padding:0;background:none;border:0}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-section label{color:var(--bug-muted);background:none;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog :is(input,textarea){box-sizing:border-box;width:100%;min-height:42px;padding:9px 12px;background:#fff;color:var(--bug-text);-webkit-text-fill-color:var(--bug-text);border:1px solid #b9c7da;border-radius:6px;font:inherit;font-size:14px;box-shadow:none}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog textarea{min-height:170px;resize:vertical;line-height:1.45}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog :is(input,textarea):focus-visible{outline:2px solid var(--bug-navy);outline-offset:1px;border-color:var(--bug-navy)}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-counter{justify-self:end;color:var(--bug-muted);background:none;font-size:11px}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-status{margin:0;padding:8px 10px;border-radius:6px;background:#e3eaf4;color:var(--bug-text);font-size:13px}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-status.is-error{background:#fdecea;color:#b3261e;font-weight:700}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-status.is-success{background:#e3f6ea;color:#1d6b3c;font-weight:700}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 18px 18px;background:none}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-actions button{width:auto;min-height:40px;margin:0;padding:9px 16px;font:inherit;font-size:13px;font-weight:700;letter-spacing:.03em;text-transform:none;border-radius:6px;cursor:pointer;box-shadow:none}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-cancel{background:#fff;color:var(--bug-navy);border:1px solid #b9c7da}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-cancel:hover{background:#eef3fa;border-color:var(--bug-navy)}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-submit{background:linear-gradient(180deg,var(--bug-navy-light),var(--bug-navy));color:#fff;border:1px solid #0f2238}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-submit:hover{background:#2b6597;border-color:#2b6597}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog .bug-report-submit:disabled{opacity:.6;cursor:wait}
+html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog :is(.bug-report-cancel,.bug-report-submit):focus-visible{outline:2px solid var(--bug-navy);outline-offset:2px}
 /* Menu w panelu bocznym: rozwija się na całą szerokość bloku gracza (panel boczny przycina zawartość wychodzącą poza niego) */
 .game-sidebar .sidebar-user{position:relative}
 .game-sidebar .sidebar-user .player-menu{position:static}

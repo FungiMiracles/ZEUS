@@ -27,7 +27,7 @@
 <title>{% block title %}ENTENDA GAME — ZEUS{% endblock %}</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_notifications.css', v='20261116-dipl-1') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261130-bug-2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261130-bug-4') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_country_summary.css', v='20261023-1') }}">
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/section_icons.css', v='20261023-2') }}">
@@ -480,15 +480,19 @@
 <script src="{{ url_for('static', filename='js/game_notifications.js', v='20261122-keep-open-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_ui.js', v='20261115-layer-1') }}" defer></script>
 {% if bug_report_enabled %}
-<dialog class="bug-report-dialog" id="bug-report-dialog" aria-labelledby="bug-report-title">
+<dialog class="game-actions-dialog bug-report-dialog" id="bug-report-dialog" aria-labelledby="bug-report-title">
   <form id="bug-report-form" data-url="{{ url_for('game_account.report_bug') }}" data-csrf="{{ game_csrf_token }}" novalidate>
-    <div class="bug-report-head"><img src="{{ url_for('static', filename='icons/BUG.svg') }}" alt=""><h2 id="bug-report-title">Zgłoś błąd</h2></div>
-    <section class="bug-report-section"><label for="bug-report-name">Tytuł błędu</label>
-      <input id="bug-report-name" name="title" maxlength="200" required autocomplete="off" placeholder="Krótko: co nie działa?"></section>
-    <section class="bug-report-section"><label for="bug-report-text">Opis błędu</label>
-      <textarea id="bug-report-text" name="description" maxlength="10000" rows="9" required placeholder="Co robiłeś, co się stało, czego się spodziewałeś?"></textarea>
-      <small class="bug-report-counter" id="bug-report-counter" aria-live="polite">0 / 10 000 znaków</small></section>
-    <p class="bug-report-status" id="bug-report-status" role="status" hidden></p>
+    {# nowa identyfikacja gry — jak okno „Panel administratora”: granatowy nagłówek, jasna treść #}
+    <div class="bug-report-heading"><img src="{{ url_for('static', filename='icons/BUG.svg') }}" alt=""><h2 id="bug-report-title">Zgłoś błąd</h2></div>
+    <div class="bug-report-body">
+      <p class="bug-report-intro">Opisz, co nie działa. Zgłoszenie trafi do zespołu gry wraz z nazwą gracza i datą.</p>
+      <section class="bug-report-section"><label for="bug-report-name">Tytuł błędu</label>
+        <input id="bug-report-name" name="title" maxlength="200" required autocomplete="off" placeholder="Krótko: co nie działa?"></section>
+      <section class="bug-report-section"><label for="bug-report-text">Opis błędu</label>
+        <textarea id="bug-report-text" name="description" maxlength="10000" rows="9" required placeholder="Co robiłeś, co się stało, czego się spodziewałeś?"></textarea>
+        <small class="bug-report-counter" id="bug-report-counter" aria-live="polite">0 / 10 000 znaków</small></section>
+      <p class="bug-report-status" id="bug-report-status" role="status" hidden></p>
+    </div>
     <div class="bug-report-actions"><button type="button" class="bug-report-cancel" data-bug-report-cancel>Anuluj</button><button type="submit" class="bug-report-submit">Zgłoś</button></div>
   </form>
 </dialog>
