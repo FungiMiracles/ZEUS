@@ -692,12 +692,14 @@ def world_lines(session):
     names = dict(session.execute(select(Miasto.miasto_id, Miasto.miasto_nazwa).where(Miasto.miasto_id.in_(ids or {0}))).all())
     countries = dict(session.execute(select(Panstwo.PANSTWO_ID, Panstwo.panstwo_nazwa)).all())
     now = game_now()
+    stopped = stopped_line_ids(session)   # 30 Nov 2026: linie wyłączone przy deficycie energii (mapa Świat — ikona STOP)
     result = []
     for row in rows:
         done = row.ready_at is not None and row.ready_at <= now
         progress = 100 if done else max(0, min(99, int((now - row.starts_at).total_seconds() / max(1, (row.ready_at - row.starts_at).total_seconds()) * 100))) if row.starts_at and row.ready_at else 0
         result.append({'id': row.id, 'cityAName': names.get(row.city_a_id, ''), 'cityBName': names.get(row.city_b_id, ''), 'path': row.path,
                        'distanceKm': str(row.distance_km), 'completed': done, 'progress': progress, 'status': row.status,
+                       'powerOff': done and row.id in stopped,
                        'readyAt': row.ready_at.isoformat() + 'Z' if row.ready_at else None,
                        'countries': [countries.get(row.initiator_id, '')] + ([countries.get(row.partner_id, '')] if row.partner_id else [])})
     return result

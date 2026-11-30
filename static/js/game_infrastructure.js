@@ -112,16 +112,22 @@
     const element = document.getElementById('infrastructure-map');
     map = L.map(element, {crs: L.CRS.Simple, minZoom: -10, maxZoom: 8, zoomSnap: 0.25, attributionControl: false});
     map.setView([0, 0], 0);
-    let bounds;
+    let bounds, userMoved = false, fitting = false;
     const reset = L.DomUtil.create('button', 'infrastructure-map-reset');
     reset.type = 'button'; reset.textContent = 'Pokaż moje państwo'; reset.disabled = true;
+    // 30 Nov 2026: widok po wejściu pokazuje całe państwo. Dopasowanie czeka na rzeczywisty rozmiar mapy (przy 0 px Leaflet
+    // przybliżał do maksimum) i powtarza się przy zmianie rozmiaru kontenera, dopóki gracz sam nie przesunie ani nie przybliży mapy.
     const focus = () => {
-        if (bounds?.isValid()) {
-            map.invalidateSize();
-            map.fitBounds(bounds, {padding: [100, 65], maxZoom: 5, animate: false});
-        }
+        if (!bounds?.isValid()) return;
+        map.invalidateSize();
+        if (element.clientWidth < 80 || element.clientHeight < 80) return;
+        const size = map.getSize(), pad = [Math.min(100, size.x / 8), Math.min(65, size.y / 8)];
+        fitting = true;
+        try { map.fitBounds(bounds, {padding: pad, maxZoom: 5, animate: false}); } finally { fitting = false; }
     };
-    reset.addEventListener('click', focus);
+    map.on('dragstart', () => { userMoved = true; });
+    map.on('zoomstart', () => { if (!fitting) userMoved = true; });
+    reset.addEventListener('click', () => { userMoved = false; focus(); });
     const control = L.control({position: 'topright'});
     control.onAdd = () => {
         const box = L.DomUtil.create('div', 'leaflet-bar'); box.append(reset);
@@ -251,6 +257,8 @@
         if (missing) warnings.push(`Brak geometrii dla ${missing} regionów. Ich wskaźniki znajdziesz w tabeli.`);
         if (warnings.length) warn(warnings.join(' '));
     }).catch(() => warn('Nie udało się wyświetlić mapy. Wskaźniki są dostępne w tabeli poniżej.'));
-    if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(element);
-    else window.addEventListener('resize', () => map.invalidateSize());
+    const resized = () => { if (!userMoved && bounds?.isValid()) focus(); else map.invalidateSize(); };
+    if (window.ResizeObserver) new ResizeObserver(resized).observe(element);
+    else window.addEventListener('resize', resized);
+    window.addEventListener('load', resized);   // po wczytaniu czcionek i arkuszy stylów
 })();

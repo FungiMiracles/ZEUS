@@ -443,13 +443,17 @@ def world_data(session):
         return {'airports': [], 'routes': []}
     now = game_now()
     airports = active_airports(session, now)
-    names = _names(session, {a.miasto_id for a in airports}, {a.panstwo_id for a in airports})
+    # 30 Nov 2026: lotniska wyłączone przy deficycie energii są na mapie (z ikoną STOP), ale bez połączeń
+    stopped = stopped_ids(session)
+    shown = airports + [a for a in session.scalars(select(Airport).where(Airport.id.in_(stopped or {0}), Airport.removed_at.is_(None),
+                                                                         Airport.health > 0, Airport.ready_at <= now))]
+    names = _names(session, {a.miasto_id for a in shown}, {a.panstwo_id for a in shown})
     from game.military_flights import calibration
     from math import hypot
     km = calibration(session).km_per_unit
     routes = [{'a': a.id, 'b': b.id, 'distanceKm': round(hypot(b.map_x - a.map_x, b.map_y - a.map_y) * km, 1)} for a, b in connections(session, now, airports)]
-    return {'airports': [{key: value for key, value in airport_data(session, a, None, now, names).items() if key in ('id', 'name', 'cityName', 'country', 'position')}
-                         for a in airports], 'routes': routes, 'speed': AIR_SPEED}
+    return {'airports': [{key: value for key, value in airport_data(session, a, None, now, names).items() if key in ('id', 'name', 'cityName', 'country', 'position', 'powerOff')}
+                         for a in shown], 'routes': routes, 'speed': AIR_SPEED}
 
 
 def military_airports(session, country, war=False):

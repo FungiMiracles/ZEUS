@@ -1,7 +1,7 @@
 {% extends "game/game_base_layout.html" %}
 {% block body_class %}infrastructure-room{% endblock %}
 {% block page_theme %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game_war_room.css', v='20261025-1') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/game_infrastructure_room.css', v='20261110-2') }}">{% endblock %}
-{% block late_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game_infrastructure_navy.css', v='20261126-rail-ui-1') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/game_tablet.css', v='20261118-ipad-2') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/game_energy_cards.css', v='20261130-game0001-5') }}">{% endblock %}
+{% block late_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/game_infrastructure_navy.css', v='20261126-rail-ui-1') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/game_tablet.css', v='20261118-ipad-2') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/game_energy_cards.css', v='20261130-game0001-6') }}">{% endblock %}
 {% block title %}Infrastruktura i energetyka — {{ game_country.nazwa }}{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -66,5 +66,5 @@
 {% if airport_config %}<script src="{{ url_for('static',filename='js/game_airports.js',v='20261130-game0001-1') }}" defer></script>{% endif %}
 {% if city_config %}<script src="{{ url_for('static',filename='js/game_cities.js',v='20261121-cities-4') }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='js/game_radial_menu.js', v='20261125-infra-1') }}" defer></script>
-<script src="{{ url_for('static', filename='js/game_infrastructure.js', v='20261125-infra-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/game_infrastructure.js', v='20261130-fit-1') }}" defer></script>
 {% endblock %}

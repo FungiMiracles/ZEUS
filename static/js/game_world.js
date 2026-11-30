@@ -16,6 +16,9 @@ const map = L.map('world-map', { crs: L.CRS.Simple, minZoom: -10, maxZoom: 8, zo
 window.GameSatellites?.attach(map, { mode: 'world', filterHost: document.getElementById('world-satellite-filters'), filterStyle: 'checkbox' });
 for (const [name, z] of [['worldGrid', 380], ['worldRegions', 400], ['worldCountries', 410], ['worldBorders', 420], ['worldCities', 600]]) { map.createPane(name); map.getPane(name).style.zIndex = String(z); }
 map.getPane('worldGrid').style.pointerEvents = 'none'; map.getPane('worldBorders').style.pointerEvents = 'none';
+// 30 Nov 2026: dymki i okna nad wszystkimi warstwami obiektów (znaczniki miast, magazyny, lotniska — 660, samoloty 650, statki 640)
+map.getPane('tooltipPane').style.zIndex = '900'; map.getPane('popupPane').style.zIndex = '950';
+const STOP_ICON = '/static/icons/STOP.svg';
 const tipOptions = { sticky: true, direction: 'auto', offset: L.point(16, 0), className: 'world-tooltip' };
 function iconTip(src, title, lines, round = false) {
   const box = make('div', null, 'world-tip'); const img = make('img', null, round ? 'is-flag' : ''); img.src = src; img.alt = '';
@@ -255,8 +258,14 @@ Promise.all([load(config.countriesUrl), load(config.regionsUrl)]).then(([countri
     for (const line of config.rails) {
       window.GameRailTrains.track(line.path, { pane: 'worldRails', faded: !line.completed }).addTo(railLayer);
       const lines = [`${line.countries.filter(Boolean).join(' · ')}`, `${Math.round(Number(line.distanceKm)).toLocaleString('pl-PL')} km`,
-                     line.completed ? 'Linia czynna' : `Budowa torów: ${line.progress}% · ukończenie ${dateText(line.readyAt)}`];
-      const tip = iconTip(config.railIcon || config.landIcon, `Kolej: ${line.cityAName} – ${line.cityBName}`, lines);   // 23 Nov 2026: KOLEJ.svg
+                     !line.completed ? `Budowa torów: ${line.progress}% · ukończenie ${dateText(line.readyAt)}` : line.powerOff ? 'Linia zatrzymana — brak energii' : 'Linia czynna'];
+      const tip = iconTip(line.powerOff ? STOP_ICON : (config.railIcon || config.landIcon), `Kolej: ${line.cityAName} – ${line.cityBName}`, lines);   // 23 Nov 2026: KOLEJ.svg
+      // 30 Nov 2026 (ZEUS-GAME-0001): linia zatrzymana przy deficycie energii (dowolnego państwa) — ikona STOP na środku toru
+      if (line.powerOff) {
+        const mid = line.path[Math.floor(line.path.length / 2)], box = make('div', null, 'rail-stop'), img = make('img'); img.src = STOP_ICON; img.alt = 'Linia zatrzymana'; box.append(img);
+        L.marker([mid[1], mid[0]], { pane: 'worldRailCranes', icon: L.divIcon({ html: box, className: 'rail-stop-marker', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+          .bindTooltip(iconTip(STOP_ICON, `Kolej: ${line.cityAName} – ${line.cityBName}`, [`${line.countries.filter(Boolean).join(' · ')}`, 'Linia zatrzymana — brak energii']), { direction: 'top', className: 'world-tooltip' }).addTo(railLayer);
+      }
       L.polyline(line.path.map(p => [p[1], p[0]]), { pane: 'worldRails', color: '#000', weight: 12, opacity: 0 }).bindTooltip(tip, { sticky: true, className: 'world-tooltip' }).addTo(railLayer);
       if (!line.completed && config.craneIcon) {
         const mid = line.path[Math.floor(line.path.length / 2)], box = make('div', null, 'rail-crane'), img = make('img'); img.src = config.craneIcon; img.alt = ''; box.append(img);
@@ -283,8 +292,11 @@ Promise.all([load(config.countriesUrl), load(config.regionsUrl)]).then(([countri
   const air = config.air || {};
   for (const airport of air.airports || []) {
     const box = make('div', null, 'world-airport'), img = make('img'); img.src = config.airplaneIcon; img.alt = ''; box.append(img);
+    // 30 Nov 2026 (ZEUS-GAME-0001): lotnisko zatrzymane przy deficycie energii — mała ikona STOP w prawym górnym rogu
+    if (airport.powerOff) { const stop = make('img', null, 'world-airport-stop'); stop.src = STOP_ICON; stop.alt = 'Lotnisko zatrzymane'; box.append(stop); }
+    const facts = [`${airport.cityName} · ${airport.country}`]; if (airport.powerOff) facts.push('Zatrzymane — brak energii');
     L.marker([airport.position[1], airport.position[0]], { pane: 'worldCityMarkers', keyboard: false, icon: L.divIcon({ html: box, className: 'world-airport-marker', iconSize: [16, 16], iconAnchor: [-5, 8] }) })
-      .bindTooltip(iconTip(config.airplaneIcon, airport.name, [`${airport.cityName} · ${airport.country}`]), { direction: 'top', className: 'world-tooltip' }).addTo(cityMarkersLayer);
+      .bindTooltip(iconTip(airport.powerOff ? STOP_ICON : config.airplaneIcon, airport.name, facts), { direction: 'top', className: 'world-tooltip' }).addTo(cityMarkersLayer);
   }
   const planesToggle = document.getElementById('world-planes-toggle');
   if (window.GameAirTraffic && (air.routes || []).length) {

@@ -104,3 +104,43 @@ def remove():
     assignment=user.country_assignment
     country=db.session.scalar(select(Panstwo).where(Panstwo.PANSTWO_ID==assignment.panstwo_id).options(lazyload('*'))) if assignment else None
     return render_template('game/account_delete.html',game_user=user,game_country=country_summary(country),confirmed=confirmed,error=error),400 if error else 200
+
+
+@account_bp.post('/zglos-blad')
+def report_bug():
+    """30 Nov 2026 (ZEUS-GAME-0002): zgłoszenie błędu przez gracza → obiekt „Błąd” w HELIOS (game.bug_reports)."""
+    import hmac
+    from flask import jsonify
+    from game.bug_reports import BugReportError, clean, send
+    user_id = session.get('game_user_id')
+    expected = session.get('game_csrf_token', '')
+    supplied = request.headers.get('X-CSRF-Token', '')
+    if not user_id:
+        return jsonify(error='Zaloguj się ponownie.'), 401
+    if not expected or not hmac.compare_digest(expected.encode(), supplied.encode()):
+        return jsonify(error='Sesja formularza wygasła. Odśwież stronę.'), 403
+    try:
+        title, description = clean(request.get_json(silent=True))
+        with Session(db.engine) as database:
+            user = database.get(GameUser, user_id)
+            if user is None or not user.is_active:
+                return jsonify(error='Zaloguj się ponownie.'), 401
+            country_id = database.scalar(select(GamePlayerCountry.panstwo_id).where(GamePlayerCountry.user_id == user_id))
+            country = database.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID == country_id)) if country_id else None
+            player = user.username
+        try:
+            from game.finance_service import game_now
+            game_date = game_now().strftime('%d.%m.%Y')
+        except Exception:
+            game_date = None
+        number = send(current_app.config.get('ENV_NAME'), title, description, player, country, game_date)
+    except BugReportError as error:
+        return jsonify(error=str(error)), error.status
+    return jsonify(number=number, message=f'Dziękujemy! Zgłoszenie zostało zarejestrowane{" jako " + number if number else ""}.'), 201
+
+
+@account_bp.app_context_processor
+def bug_report_context():
+    """Przycisk „Zgłoś błąd” — UAT i PREPROD z konfiguracją HELIOS (game.bug_reports.enabled)."""
+    from game.bug_reports import enabled
+    return {'bug_report_enabled': enabled(current_app.config.get('ENV_NAME'))}

@@ -1,4 +1,19 @@
 {% from "macros/icons.html" import icon %}
+{# 30 Nov 2026 (ZEUS-GAME-0002 / WYM0011): rozwijane menu pod nazwą gracza — Wyloguj, Panel administratora, Zgłoś błąd, Usuń konto #}
+{% macro player_menu(place) %}
+<details class="player-menu player-menu-{{ place }}" data-player-menu>
+  <summary aria-label="Menu gracza {{ game_user.username if game_user else 'Gracz' }}"><strong>{{ game_user.username if game_user else 'Gracz' }}</strong><span class="player-menu-caret" aria-hidden="true">▾</span></summary>
+  <div class="player-menu-items">
+    <form method="post" action="{{ game_logout_url }}" class="player-menu-form">
+      <input type="hidden" name="csrf_token" value="{{ game_csrf_token }}">
+      <button type="submit" class="player-menu-item"><img src="{{ url_for('static', filename='icons/LOG OUT.svg') }}" alt="">Wyloguj</button>
+    </form>
+    <button type="button" class="player-menu-item" {% if place == 'sidebar' %}id="sidebar-admin-open"{% else %}data-admin-open{% endif %} aria-haspopup="dialog"><img src="{{ url_for('static', filename='icons/ADMINISTRATOR.svg') }}" alt="">Panel administratora</button>
+    {% if bug_report_enabled %}<button type="button" class="player-menu-item" data-bug-report-open aria-haspopup="dialog"><img src="{{ url_for('static', filename='icons/BUG.svg') }}" alt="">Zgłoś błąd</button>{% endif %}
+    {% if ENV_NAME | default('') == 'UAT' %}<a class="player-menu-item player-menu-danger" href="{{ url_for('game_account.remove') }}"><img src="{{ url_for('static', filename='icons/ŚMIETNIK.svg') }}" alt="">Usuń konto</a>{% endif %}
+  </div>
+</details>
+{% endmacro %}
 <!doctype html>
 <html lang="pl">
 <head>
@@ -12,6 +27,7 @@
 <title>{% block title %}ENTENDA GAME — ZEUS{% endblock %}</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_notifications.css', v='20261116-dipl-1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261130-bug-2') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_country_summary.css', v='20261023-1') }}">
 
 <link rel="stylesheet" href="{{ url_for('static', filename='css/section_icons.css', v='20261023-2') }}">
@@ -164,15 +180,7 @@
 <aside class="game-sidebar" id="game-sidebar" aria-label="Podsumowanie państwa {{ game_country.nazwa }}" style="--crate-shape:url('{{ url_for('static',filename='icons/SKRZYNIA.svg') }}')">
   <div class="sidebar-user">
     <span>Zalogowany gracz:</span>
-    <strong>{{ game_user.username if game_user else 'Gracz' }}</strong>
-    <div class="sidebar-account-actions">
-      {% if ENV_NAME | default('') == 'UAT' %}<a class="sidebar-delete" href="{{ url_for('game_account.remove') }}">Usuń konto</a>{% endif %}
-      <button type="button" class="sidebar-admin" id="sidebar-admin-open" aria-haspopup="dialog">Panel administratora</button>
-      <form method="post" action="{{ game_logout_url }}" class="sidebar-logout-form">
-        <input type="hidden" name="csrf_token" value="{{ game_csrf_token }}">
-        <button class="sidebar-logout" type="submit">Wyloguj</button>
-      </form>
-    </div>
+    {{ player_menu('sidebar') }}
   </div>
   <div class="sidebar-head">
     <div class="sidebar-flag">
@@ -265,19 +273,7 @@
         <span>Zalogowany gracz</span>
 
         <div class="game-user-row">
-            <strong>
-                {{ game_user.username if game_user else 'Gracz' }}
-            </strong>
-
-            <form method="post" action="{{ game_logout_url }}"
-                  class="game-logout-form">
-                <input type="hidden" name="csrf_token"
-                      value="{{ game_csrf_token }}">
-
-                <button class="game-logout" type="submit">
-                    Wyloguj
-                </button>
-            </form>
+            {{ player_menu('topbar') }}
         </div>
     </div>
     </div>
@@ -483,7 +479,22 @@
 <script src="{{ url_for('static', filename='js/wiki_clock.js', v='20261027-1') }}"></script>
 <script src="{{ url_for('static', filename='js/game_notifications.js', v='20261122-keep-open-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_ui.js', v='20261115-layer-1') }}" defer></script>
+{% if bug_report_enabled %}
+<dialog class="bug-report-dialog" id="bug-report-dialog" aria-labelledby="bug-report-title">
+  <form id="bug-report-form" data-url="{{ url_for('game_account.report_bug') }}" data-csrf="{{ game_csrf_token }}" novalidate>
+    <div class="bug-report-head"><img src="{{ url_for('static', filename='icons/BUG.svg') }}" alt=""><h2 id="bug-report-title">Zgłoś błąd</h2></div>
+    <section class="bug-report-section"><label for="bug-report-name">Tytuł błędu</label>
+      <input id="bug-report-name" name="title" maxlength="200" required autocomplete="off" placeholder="Krótko: co nie działa?"></section>
+    <section class="bug-report-section"><label for="bug-report-text">Opis błędu</label>
+      <textarea id="bug-report-text" name="description" maxlength="10000" rows="9" required placeholder="Co robiłeś, co się stało, czego się spodziewałeś?"></textarea>
+      <small class="bug-report-counter" id="bug-report-counter" aria-live="polite">0 / 10 000 znaków</small></section>
+    <p class="bug-report-status" id="bug-report-status" role="status" hidden></p>
+    <div class="bug-report-actions"><button type="button" class="bug-report-cancel" data-bug-report-cancel>Anuluj</button><button type="submit" class="bug-report-submit">Zgłoś</button></div>
+  </form>
+</dialog>
+{% endif %}
 <script src="{{ url_for('static', filename='js/game_sidebar.js', v='20261123-ui-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/game_player_menu.js', v='20261130-bug-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_topnav.js', v='20261113-nav-1') }}" defer></script>
 {# 13 Nov 2026: strefy skażenia atomowego na wszystkich mapach gry (L.Map.addInitHook) #}
 <script src="{{ url_for('static', filename='js/game_nuclear_zones.js', v='20261113-nuclear-2') }}" defer></script>

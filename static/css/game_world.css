@@ -72,3 +72,11 @@ html body.game-app.game-navy.game-civic .world-layer-toggle:has(input:checked) s
 .rail-crane-marker{background:transparent;border:0}
 .rail-crane{box-sizing:border-box;width:20px;height:20px;padding:2px;border:1.5px solid #1E3A5F;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0006}
 .rail-crane img{display:block;width:100%;height:100%;object-fit:contain}
+
+/* 30 Nov 2026 (ZEUS-GAME-0001): obiekty zatrzymane przy deficycie energii — lotnisko (mała ikona STOP w prawym górnym rogu)
+   i linia kolejowa (ikona STOP na środku toru) */
+.world-airport{position:relative}
+.world-airport>.world-airport-stop{position:absolute;right:-6px;top:-6px;width:10px;height:10px;padding:0;background:#fff;border-radius:50%;box-shadow:0 0 0 1px #c0392b;z-index:2}
+.rail-stop-marker{background:none;border:0}
+.rail-stop-marker .rail-stop{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #c0392b,0 1px 3px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+.rail-stop-marker .rail-stop img{width:14px;height:14px}

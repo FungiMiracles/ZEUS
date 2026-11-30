@@ -80,3 +80,6 @@ html body.game-app .rail-stop-marker{background:none;border:0}
 html body.game-app .rail-stop{width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #c0392b,0 1px 3px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
 html body.game-app .rail-stop img{width:18px;height:18px}
 html body.game-app .rail-tooltip .rail-tip-stop{width:18px;height:18px;margin-right:6px;vertical-align:middle}
+
+/* 30 Nov 2026: dymek „Aby zbudować…, najpierw rozwiń technologię…” na zablokowanej karcie zawija tekst (karta ma nowrap) */
+html body.game-app #industry-build-cards .card-v2 .build-tooltip{white-space:normal;overflow-wrap:break-word;word-break:normal;box-sizing:border-box;max-width:min(320px,calc(100vw - 32px));text-align:left;line-height:1.35}
