@@ -1,12 +1,12 @@
 /* 1 Dec 2026: ikony obiektów na mapach ekranu Infrastruktury powiększone o 50%;
-   ikona stanu (STOP / PRACE BUDOWLANE 2) w prawym górnym rogu = 50% ikony podstawowej. */
+   ikona stanu (STOP / PRACE BUDOWLANE 2) w lewym górnym rogu = 50% ikony podstawowej. */
 
 /* Fabryki, kopalnie, elektrownie (28 → 42 px) */
 html body.game-app #factory-map .industry-map-symbol{width:42px;height:42px}
 html body.game-app #factory-map .industry-map-symbol .industry-object-symbol{width:42px!important;height:42px!important;padding:4px;border-width:2px;border-radius:10px}
 html body.game-app #factory-map .industry-map-symbol .industry-object-symbol>.industry-product-badge{right:-9px;bottom:-6px;width:21px!important;height:21px!important;padding:2px}
-html body.game-app #factory-map .industry-map-symbol .industry-object-symbol>:is(.industry-filter-badge,.industry-waste-filter-badge){left:-8px;right:auto;top:-8px;width:20px!important;height:20px!important}
-html body.game-app #factory-map .industry-map-symbol .industry-object-symbol>.industry-status-badge{position:absolute;right:-8px;top:-8px;left:auto;bottom:auto;width:21px!important;height:21px!important;max-width:none;box-sizing:border-box;padding:1px;margin:0;background:#fff!important;border:1px solid #1E3A5F!important;border-radius:50%!important;object-fit:contain;z-index:4;pointer-events:none}
+html body.game-app #factory-map .industry-map-symbol .industry-object-symbol>:is(.industry-filter-badge,.industry-waste-filter-badge){left:auto;right:-8px;top:-8px;width:20px!important;height:20px!important}
+html body.game-app #factory-map .industry-map-symbol .industry-object-symbol>.industry-status-badge{position:absolute;left:-8px;top:-8px;right:auto;bottom:auto;width:21px!important;height:21px!important;max-width:none;box-sizing:border-box;padding:1px;margin:0;background:#fff!important;border:1px solid #1E3A5F!important;border-radius:50%!important;object-fit:contain;z-index:4;pointer-events:none}
 html body.game-app #factory-map .industry-map-symbol>.map-health-bar{width:40px;height:6px;top:calc(100% + 3px)}
 
 /* Lotniska (30 → 45 px) */
