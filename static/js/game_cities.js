@@ -69,7 +69,7 @@
         box.append(tile, make('span', city.name, 'city-marker-name'));
         if (building) box.append(image(cfg.craneIcon, 'city-marker-crane'));
         return L.marker([city.point[1], city.point[0]], {pane: 'cityMarkers', keyboard: true, title: city.name, alt: city.name, riseOnHover: true,
-            icon: L.divIcon({html: box, className: 'city-marker-wrap', iconSize: [26, 26], iconAnchor: [13, 13]})});
+            icon: L.divIcon({html: box, className: 'city-marker-wrap', iconSize: [39, 39], iconAnchor: [19, 19]})});
     }
     function drawCities() {
         if (!map) return;
@@ -79,7 +79,7 @@
             const marker = cityMarker(city).addTo(markers);
             const tip = make('div'); tip.append(make('strong', city.capital ? `${city.name} (stolica)` : city.name), make('div', `Ludność: ${number(city.population)}`));
             const count = (city.buildings || []).length; tip.append(make('div', count ? `Obiekty miejskie: ${count}` : 'Brak obiektów miejskich'));
-            marker.bindTooltip(tip, {direction: 'top', offset: [0, -12], className: 'city-leaflet-tooltip'});
+            marker.bindTooltip(tip, {direction: 'top', offset: [0, -18], className: 'city-leaflet-tooltip'});
             marker.on('click', () => openCity(city.id));
         }
     }

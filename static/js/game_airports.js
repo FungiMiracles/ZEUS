@@ -229,7 +229,7 @@
             if (airport.powerOff) badge.append(image(STOP_ICON, 'airport-map-stop'));
             const label = !airport.completed ? `${airport.name} — budowa ${airport.progress}%` : airport.powerOff ? `${airport.name} — zatrzymane (brak energii)` : airport.name;
             const marker = L.marker([airport.position[1], airport.position[0]], {pane: 'infrastructureAirports', title: label, alt: label, riseOnHover: true,
-                icon: L.divIcon({html: badge, className: 'airport-map-marker', iconSize: [30, 30], iconAnchor: [-7, 15]})}).addTo(layer);
+                icon: L.divIcon({html: badge, className: 'airport-map-marker', iconSize: [45, 45], iconAnchor: [-10, 22]})}).addTo(layer);
             if (window.GameRegionTooltip) window.GameRegionTooltip.bind(marker, () => airportContent(airport), {className: 'airport-leaflet-tooltip'});
             else marker.bindTooltip(airportContent(airport));
             if (airport.completed) marker.on('click', () => openManage(airport));
