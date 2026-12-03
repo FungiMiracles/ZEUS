@@ -199,6 +199,8 @@ def create_app():
     app.register_blueprint(warehouse_bp)
     from game.satellite_views import satellites_bp   # 26 Nov 2026: satelity szpiegowskie
     app.register_blueprint(satellites_bp)
+    from game.geopolitics_views import geopolitics_bp   # 3 Dec 2026: status geopolityczny (ZEUS-GAME-0004)
+    app.register_blueprint(geopolitics_bp)
     from game.cities import cities_bp   # 21 Nov 2026: obiekty miejskie (zakładka „Miasta”)
     app.register_blueprint(cities_bp)
     from game.industry_models import PowerPlant,IndustryClock,IndustryMovement
@@ -267,6 +269,24 @@ def create_app():
             return {'game_sidebar_warehouse':warehouse_items(db.session,country_id),'game_sidebar_armament':armament,'game_budget_pie':budget_pie}
         except Exception:
             app.logger.exception('Pasek boczny gry: magazyn')
+            return {}
+
+    @app.context_processor
+    def game_geopolitics():
+        # 3 Dec 2026 (ZEUS-GAME-0004): status geopolityczny pod nazwą państwa, ścieżka do hegemonii i okno awansu.
+        from flask import request,session
+        if not request.path.startswith('/game/') and request.path!='/game':return {}
+        user_id=session.get('game_user_id')
+        if type(user_id) is not int:return {}
+        try:
+            from sqlalchemy import select
+            from game.models import GamePlayerCountry
+            from game.geopolitics import view,pending_promotion
+            country_id=db.session.scalar(select(GamePlayerCountry.panstwo_id).where(GamePlayerCountry.user_id==user_id))
+            if not country_id:return {}
+            return {'game_geo':view(db.session,country_id),'game_geo_promotion':pending_promotion(db.session,user_id)}
+        except Exception:
+            app.logger.exception('Status geopolityczny')
             return {}
 
     from game.society_strip import install as install_society_trends
@@ -340,7 +360,7 @@ def create_app():
         if request.endpoint is None:
             return
         
-        if request.blueprint in {"game_player", "game_account", "game_research", "game_loans", "game_public", "game_newspaper", "game_trade", "game_rail", "game_airports", "game_cities", "game_intelligence", "game_military", "game_infrastructure", "game_army", "game_resources", "game_demography", "game_forum", "game_environment", "game_diplomacy", "game_messages", "game_world", "game_tutorial", "game_imf", "game_warehouse", "game_satellites"}:   # 15 Nov 2026: game_tutorial sam sprawdza sesję gracza i CSRF; 18 Nov 2026: game_imf (MFW) też
+        if request.blueprint in {"game_player", "game_account", "game_research", "game_loans", "game_public", "game_newspaper", "game_trade", "game_rail", "game_airports", "game_cities", "game_intelligence", "game_military", "game_infrastructure", "game_army", "game_resources", "game_demography", "game_forum", "game_environment", "game_diplomacy", "game_messages", "game_world", "game_tutorial", "game_imf", "game_warehouse", "game_satellites", "game_geopolitics"}:   # 15 Nov 2026: game_tutorial sam sprawdza sesję gracza i CSRF; 18 Nov 2026: game_imf (MFW) też
             return
 
         # Blueprint sam sprawdza sesję gracza i token CSRF.

@@ -1,0 +1,12 @@
+{# 3 Dec 2026 (ZEUS-GAME-0004 / WYM0034 b): okno awansu — złote obramowanie z poświatą, kula statusu, lista przywilejów #}
+{% if game_geo_promotion %}
+<dialog class="geo-promotion" id="geo-promotion" aria-labelledby="geo-promotion-title" data-csrf="{{ game_csrf_token }}">
+  <div class="geo-promotion-orb"><img src="{{ url_for('static', filename='icons/' ~ game_geo_promotion.icon ~ '.svg') }}" alt=""></div>
+  <h2 id="geo-promotion-title">Twój kraj osiągnął status {{ game_geo_promotion.label }}</h2>
+  {% if game_geo_promotion.privileges %}
+  <p class="geo-promotion-lead">Przywileje państwa o tym statusie:</p>
+  <ul class="geo-promotion-list">{% for item in game_geo_promotion.privileges %}<li><span class="geo-mini-orb"></span>{{ item }}</li>{% endfor %}</ul>
+  {% endif %}
+  <button type="button" class="geo-promotion-close" id="geo-promotion-close">Rozumiem</button>
+</dialog>
+{% endif %}

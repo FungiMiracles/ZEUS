@@ -109,6 +109,14 @@ def run_commerce_tick(app):
         with Session(db.engine) as session,session.begin():deliver_shipments(session,game_now())
 
 
+def run_geopolitics_tick(app):
+    try:
+        from game.geopolitics import run_tick
+        run_tick(app)
+    except Exception as exc:
+        app.logger.warning('Statusy geopolityczne: przeliczenie przerwane: %s',f'{type(exc).__name__}: {exc}'[:300])
+
+
 def start_infrastructure_scheduler(app):
     from apscheduler.schedulers.background import BackgroundScheduler
     if app.extensions.get('game_infrastructure_scheduler'):
@@ -127,6 +135,8 @@ def start_infrastructure_scheduler(app):
     scheduler.add_job(run_newspaper_tick,'interval',minutes=2,args=[app],id='entenda_news',max_instances=1,coalesce=True)
     from game.diplomacy_news import run_news_tick
     scheduler.add_job(run_news_tick,'interval',seconds=30,args=[app],id='diplomacy_news',max_instances=1,coalesce=True)
+    # 3 Dec 2026 (ZEUS-GAME-0004): statusy geopolityczne — przeliczenie co 5 minut (≈ 1 godzina Entendy przy 12×)
+    scheduler.add_job(run_geopolitics_tick,'interval',minutes=5,args=[app],id='geopolitical_status',max_instances=1,coalesce=True)
     app.extensions['game_infrastructure_scheduler'] = scheduler
     scheduler.start()
     return scheduler

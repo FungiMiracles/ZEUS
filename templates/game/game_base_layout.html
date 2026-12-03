@@ -44,6 +44,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_changes.css', v='20261026-1') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_topnav.css', v='20261114-nav-6') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_sidebar.css', v='20261129-armament-2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_geopolitics.css', v='20261203-geo-1') }}">
 {# 13 Nov 2026: arkusze ekranów w nowej stylistyce — wczytywane na końcu #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_tutorial.css', v='20261115-tutorial-3') }}">
 {% block late_css %}{% endblock %}
@@ -159,6 +160,7 @@
     </div>
 </div>
 </div>
+{% include 'game/_geopolitics.html' %}
 {# 13 Nov 2026: stały lewy pasek gry — flaga, budżet sektorów, wskaźniki państwa, magazyn #}
 {% if game_country and game_country.id %}
 <dialog id="sidebar-admin-dialog" class="game-actions-dialog sidebar-admin-dialog" aria-labelledby="sidebar-admin-title">
@@ -192,6 +194,8 @@
   </div>
   <div class="sidebar-country">
     <strong>{{ game_country.pelna_nazwa or game_country.nazwa }}</strong>
+    {# 3 Dec 2026 (ZEUS-GAME-0004 / WYM0037 a.i): status geopolityczny na plakietce #}
+    {% if game_geo %}<span class="geo-badge geo-{{ game_geo.code }}" title="Status geopolityczny"><img src="{{ url_for('static', filename='icons/' ~ game_geo.icon ~ '.svg') }}" alt="">{{ game_geo.label }}</span>{% endif %}
     {% if ENV_NAME | default('') == 'UAT' %}<span class="sidebar-uat">Jesteś na środowisku testowym - UAT</span>{% endif %}
   </div>
   {% if game_budget_overview is defined and game_budget_pie is defined %}
@@ -503,6 +507,8 @@
   </form>
 </dialog>
 {% endif %}
+{% include 'game/_geopolitics_modal.html' %}
+<script src="{{ url_for('static', filename='js/game_geopolitics.js', v='20261203-geo-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_sidebar.js', v='20261123-ui-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_player_menu.js', v='20261130-bug-1') }}" defer></script>
 <script src="{{ url_for('static', filename='js/game_topnav.js', v='20261113-nav-1') }}" defer></script>

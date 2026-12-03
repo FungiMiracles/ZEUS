@@ -10,7 +10,7 @@
 {% block game_page_actions %}<a href="/game/swiat">← Mapa świata</a> <a href="/game/finanse#imf-debt">Spłata zadłużenia ↗</a>{% endblock %}
 {% block content %}
 <div class="imf-screen" id="imf-root" data-state-url="{{ imf_config.stateUrl }}" data-change-url="{{ imf_config.changeUrl }}" data-csrf="{{ game_csrf_token }}">
-  <p class="imf-intro"><img class="imf-intro-icon" src="{{ url_for('static', filename='icons/MFW.svg') }}" alt="" width="44" height="44">Siedziba funduszu: <strong>Port Loyab</strong>. MFW pożycza państwom środki na <strong>5% odsetek za każdy cykl budżetowy</strong> (od pozostałego długu, naliczane przy zatwierdzeniu budżetu). Pożyczka trafia do rezerwy budżetowej i musi zostać spłacona w ciągu <strong>4 cykli budżetowych</strong>. Państwo może mieć tylko jedną aktywną pożyczkę, a w ciągu roku pożyczyć najwyżej 10% puli. Zaległość MFW pobiera przy zatwierdzaniu budżetu — najwyżej 65% środków budżetu, a resztę z kolejnego.</p>
+  <p class="imf-intro"><img class="imf-intro-icon" src="{{ url_for('static', filename='icons/MFW.svg') }}" alt="" width="44" height="44">Siedziba funduszu: <strong>Port Loyab</strong>. MFW pożycza państwom środki na <strong>5% odsetek za każdy cykl budżetowy</strong> (od pozostałego długu, naliczane przy zatwierdzeniu budżetu). Pożyczka trafia do rezerwy budżetowej i musi zostać spłacona w ciągu <strong>4 cykli budżetowych</strong>. Państwo może mieć tylko jedną aktywną pożyczkę, a w ciągu roku pożyczyć najwyżej 10% puli (hegemon — 30%, potęga kontynentalna — 20%). Zaległość MFW pobiera przy zatwierdzaniu budżetu — najwyżej 65% środków budżetu, a resztę z kolejnego.</p>
   <p id="imf-error" class="imf-message imf-error" role="alert" hidden></p>
   <div class="imf-grid">
     <section class="game-panel imf-pool-panel" aria-labelledby="imf-pool-title">
@@ -25,7 +25,7 @@
           <div><dt>Dług w MFW</dt><dd data-imf="imfDebt">—</dd></div>
           <div><dt>Dług u innych państw</dt><dd data-imf="stateDebt">—</dd></div>
           <div class="imf-capacity"><dt>Zdolność kredytowa</dt><dd data-imf="capacity">—</dd></div>
-          <div><dt>Limit roczny państwa (10% puli)</dt><dd data-imf="countryLeft">—</dd></div>
+          <div><dt>Limit roczny państwa (<span data-imf-share>10</span>% puli)</dt><dd data-imf="countryLeft">—</dd></div>
           <div><dt>Odsetki</dt><dd>5% / cykl</dd></div>
         </dl>
         <p class="imf-hint">Zdolność kredytowa = 25% transzy podatkowej ostatniego budżetu − dług w MFW − niespłacone pożyczki od innych państw. Maksymalna kwota pożyczki teraz (też w ramach limitu rocznego i puli): <strong data-imf="maxLoan">—</strong>.</p>
@@ -64,4 +64,4 @@
   </section>
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{{ url_for('static', filename='js/game_imf.js', v='20261118-imf-2') }}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{{ url_for('static', filename='js/game_imf.js', v='20261203-geo-1') }}" defer></script>{% endblock %}

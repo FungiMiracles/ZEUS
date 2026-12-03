@@ -346,6 +346,35 @@ def nuclear_summary(flight):
             f'zginęło {flight.casualties or 0:,} mieszkańców miast'.replace(',',' ')+(f'; zniszczone obiekty — {lost}' if lost else '')+'.')
 
 
+def _drop_defenses(session,kind,object_id):
+    """Obrona przeciwrakietowa zniszczonego obiektu przepada razem z nim."""
+    from sqlalchemy import update,delete
+    from game.military_models import MissileDefenseExpense
+    ids=list(session.scalars(select(MissileDefense.id).where(MissileDefense.target_kind==kind,MissileDefense.target_id==object_id)))
+    if ids:
+        session.execute(update(MilitaryFlight).where(MilitaryFlight.target_defense_id.in_(ids)).values(target_defense_id=None))
+        session.execute(update(MissileDefenseExpense).where(MissileDefenseExpense.defense_id.in_(ids)).values(defense_id=None))
+        session.execute(delete(MissileDefense).where(MissileDefense.id.in_(ids)))
+
+
+def destroy_mine(session,mine):
+    """Kopalnia o życiu 0 znika z mapy (bombardowanie, sabotaż — 3 Dec 2026 wspólna procedura)."""
+    from sqlalchemy import update
+    from game.commerce_models import MiningExpense
+    _drop_defenses(session,'mine',mine.id)
+    session.execute(update(MiningExpense).where(MiningExpense.mine_id==mine.id).values(mine_id=None))
+    session.execute(update(MilitaryFlight).where(MilitaryFlight.target_mine_id==mine.id).values(target_mine_id=None))
+    from game.industry_service import change_pollution
+    if mine.pollution_points:change_pollution(session,mine.region_id,-mine.pollution_points)
+    session.delete(mine);session.flush()
+
+
+def destroy_factory(session,factory,at):
+    """Fabryka o życiu 0 jest zniszczona (bombardowanie, sabotaż)."""
+    factory.destroyed_at=at
+    _drop_defenses(session,'factory',factory.id)
+
+
 def apply_structural_damage(session,flight,order,hits):
     from game.infrastructure_service import FIELDS
     from models import Region,Wojsko
@@ -372,19 +401,7 @@ def apply_structural_damage(session,flight,order,hits):
         if mine is not None:
             loss=min(mine.health,sum(4+randbelow(12) for _ in range(hits)));mine.health-=loss
             damage={'mineHealthLost':loss,'remainingHealth':mine.health,'mineDestroyed':mine.health==0}
-            if mine.health==0:
-                from sqlalchemy import delete
-                from game.military_models import MissileDefenseExpense
-                defense_ids=list(session.scalars(select(MissileDefense.id).where(MissileDefense.target_kind=='mine',MissileDefense.target_id==mine.id)))
-                if defense_ids:
-                    session.execute(update(MilitaryFlight).where(MilitaryFlight.target_defense_id.in_(defense_ids)).values(target_defense_id=None))
-                    session.execute(update(MissileDefenseExpense).where(MissileDefenseExpense.defense_id.in_(defense_ids)).values(defense_id=None))
-                    session.execute(delete(MissileDefense).where(MissileDefense.id.in_(defense_ids)))
-                session.execute(update(MiningExpense).where(MiningExpense.mine_id==mine.id).values(mine_id=None))
-                session.execute(update(MilitaryFlight).where(MilitaryFlight.target_mine_id==mine.id).values(target_mine_id=None))
-                from game.industry_service import change_pollution
-                if mine.pollution_points:change_pollution(session,mine.region_id,-mine.pollution_points)
-                session.delete(mine);session.flush()
+            if mine.health==0:destroy_mine(session,mine)
     elif flight.target_kind=='radar':
         from game.radar_models import Radar
         radar=session.scalar(select(Radar).where(Radar.id==flight.target_radar_id,Radar.panstwo_id==flight.target_country_id).with_for_update()) if flight.target_radar_id else None
@@ -431,15 +448,7 @@ def apply_structural_damage(session,flight,order,hits):
             settle_production(session,factory.panstwo_id,flight.impact_at,resolve_attacks=False)
             loss=min(factory.health,hits*11);factory.health-=loss
             damage={'factoryHealthLost':loss,'remainingHealth':factory.health,'factoryDestroyed':factory.health==0}
-            if factory.health==0:
-                factory.destroyed_at=flight.impact_at
-                from sqlalchemy import update,delete
-                from game.military_models import MissileDefenseExpense
-                ids=list(session.scalars(select(MissileDefense.id).where(MissileDefense.target_kind=='factory',MissileDefense.target_id==factory.id)))
-                if ids:
-                    session.execute(update(MilitaryFlight).where(MilitaryFlight.target_defense_id.in_(ids)).values(target_defense_id=None))
-                    session.execute(update(MissileDefenseExpense).where(MissileDefenseExpense.defense_id.in_(ids)).values(defense_id=None))
-                    session.execute(delete(MissileDefense).where(MissileDefense.id.in_(ids)))
+            if factory.health==0:destroy_factory(session,factory,flight.impact_at)
         else:damage={'targetUnavailable':True}
     elif flight.target_kind=='shipment':
         from game.commerce_models import TradeShipment

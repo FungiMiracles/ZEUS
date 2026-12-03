@@ -85,12 +85,37 @@
         <noscript>Mapa i formularz działań wymagają włączonej obsługi JavaScript.</noscript>
     </div>
 </dialog>
+{# 3 Dec 2026 (ZEUS-GAME-0004 / WYM0033): sankcje gospodarcze — okno wyboru towarów i czasu trwania #}
+<dialog class="game-actions-dialog game-modal-navy sanctions-dialog" id="sanctions-dialog" aria-labelledby="sanctions-heading">
+    <h2 class="game-panel-heading" id="sanctions-heading">Nałóż sankcje gospodarcze</h2>
+    <form class="game-panel-body sanctions-form" id="sanctions-form">
+        <p class="sanctions-target">Państwo: <strong id="sanctions-target-name">—</strong></p>
+        <p class="sanctions-help">Zaznacz towary, których państwa przestrzegające sankcji (stosunki z Twoim państwem od neutralnych w górę) nie będą mogły sprzedawać temu państwu ani od niego kupować.</p>
+        <label class="sanctions-all"><input type="checkbox" id="sanctions-all"> Zaznacz wszystkie towary</label>
+        <div class="sanctions-goods" id="sanctions-goods"></div>
+        <label for="sanctions-months">Czas trwania</label>
+        <select id="sanctions-months" required></select>
+        <p class="sanctions-error" id="sanctions-error" role="alert"></p>
+        <div class="sanctions-actions"><button type="button" id="sanctions-cancel">Anuluj</button><button type="submit" id="sanctions-submit">Nałóż sankcje</button></div>
+    </form>
+</dialog>
+{% set sanctions = diplomacy_map.sanctions %}
+{% if sanctions and (sanctions.summary.imposed or sanctions.summary.against) %}
+<section class="game-panel sanctions-panel" aria-labelledby="sanctions-panel-heading">
+  <div class="diplomacy-panel-bar"><div><span class="diplomacy-eyebrow">03 / SANKCJE</span><h2 id="sanctions-panel-heading">Sankcje gospodarcze</h2></div></div>
+  <div class="game-panel-body">
+    {% for item in sanctions.summary.imposed %}<p class="sanctions-row">Nałożone przez Twoje państwo na <strong>{{ item.target }}</strong> do {{ item.endsAt }} ({{ item.goods|length }} tow.){% if not item.effective %} — nie obowiązują{% endif %} <button type="button" class="sanctions-lift" data-sanction-id="{{ item.id }}">Znieś</button></p>{% endfor %}
+    {% for item in sanctions.summary.against %}<p class="sanctions-row is-against">Sankcje państwa <strong>{{ item.imposer }}</strong> wobec Twojego państwa do {{ item.endsAt }} ({{ item.goods|length }} tow.){% if not item.effective %} — nie obowiązują{% endif %}</p>{% endfor %}
+  </div>
+</section>
+{% endif %}
 <script type="application/json" id="diplomacy-map-config">{{ diplomacy_map | tojson }}</script>
 {% endblock %}
 {% block late_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_diplomacy_navy.css',v='20261128-bulk-1') }}">{% endblock %}
 {% block extra_js %}
 <script src="{{ url_for('static',filename='js/game_diplomacy_proposals.js',v='20261128-bulk-1') }}" defer></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{{ url_for('static', filename='js/game_diplomacy.js', v='20261129-peace-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/game_sanctions.js', v='20261203-geo-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/game_diplomacy.js', v='20261203-geo-1') }}" defer></script>
 {% if config.get('DIPLOMACY_NEWS_ENABLED') %}<script src="{{ url_for('static',filename='js/game_diplomacy_news.js',v='20261116-1') }}" defer></script>{% endif %}
 {% endblock %}

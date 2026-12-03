@@ -1,0 +1,36 @@
+{# 3 Dec 2026 (ZEUS-GAME-0004 / WYM0034): ścieżka do hegemonii — pasek pod wiadomościami Entendy, domyślnie zwinięty #}
+{% if game_geo %}
+<section class="geo-path-bar" id="geo-path-bar" aria-label="Ścieżka do hegemonii" data-geo-path>
+  <button type="button" class="geo-path-toggle" id="geo-path-toggle" aria-expanded="false" aria-controls="geo-path-body">
+    <img src="{{ url_for('static', filename='icons/STATUS GEOPOLITYCZNY.svg') }}" alt="">
+    <span>Ścieżka do hegemonii</span>
+    <strong class="geo-path-current">{{ game_geo.label }}</strong>
+    {% if game_geo.warning %}<span class="geo-path-warning" title="Państwo nie spełnia warunków swojego statusu">⚠ zagrożenie degradacją — {{ game_geo.warning.periods_left }} {{ 'okres' if game_geo.warning.periods_left == 1 else 'okresy' }}</span>{% endif %}
+    <span class="geo-path-arrow" aria-hidden="true">▾</span>
+  </button>
+  <div class="geo-path-body" id="geo-path-body" hidden>
+    <ol class="geo-path">
+      {% for step in game_geo.path %}
+      <li class="geo-step {{ 'is-reached' if step.reached else 'is-locked' }}{{ ' is-current' if step.current else '' }}" tabindex="0"
+          aria-describedby="geo-tip-{{ step.code }}">
+        <span class="geo-orb"><img src="{{ url_for('static', filename='icons/' ~ step.icon ~ '.svg') }}" alt=""></span>
+        <strong class="geo-step-label">{{ step.label }}</strong>
+        <small class="geo-step-hint">{{ step.hint }}</small>
+        {% if step.total %}<small class="geo-step-count">{{ step.met }}/{{ step.total }} warunków</small>{% endif %}
+        <div class="geo-tip" id="geo-tip-{{ step.code }}" role="tooltip">
+          {% if step.reached %}
+            <h4>{{ step.label }} — przywileje</h4>
+            {% if step.privileges %}
+            <ul class="geo-mini">{% for item in step.privileges %}<li class="is-ok"><span class="geo-mini-orb"></span>{{ item }}</li>{% endfor %}</ul>
+            {% else %}<p>Status wyjściowy — bez przywilejów na arenie międzynarodowej.</p>{% endif %}
+          {% else %}
+            <h4>{{ step.label }} — warunki</h4>
+            <ul class="geo-mini">{% for item in step.conditions %}<li class="{{ 'is-ok' if item.ok else 'is-missing' }}"><span class="geo-mini-orb"></span>{{ item.label }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+{% endif %}

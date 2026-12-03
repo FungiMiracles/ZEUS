@@ -351,6 +351,10 @@ function formatRatio(numerator, denominator, digits = 2) {
             row.hidden = !((decimalParts(state.rail_income || "0")?.value ?? 0n) > 0n);
         });
 
+        root.querySelectorAll("[data-status-income-row]").forEach(row => {
+            row.hidden = !((decimalParts(state.status_income || "0")?.value ?? 0n) > 0n);
+        });
+
         root.querySelectorAll("[data-air-income-row]").forEach(row => {
             row.hidden = !((decimalParts(state.air_income || "0")?.value ?? 0n) > 0n);
         });

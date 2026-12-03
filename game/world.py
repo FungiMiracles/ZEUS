@@ -31,6 +31,13 @@ def world_data():
     for id in list(countries):
         owner=owner_of(int(id))
         countries[id]['controller']=owner if owner!=int(id) else None
+    # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0037 a.ii): status geopolityczny w dymku państwa
+    try:
+        from game.geopolitics import all_statuses,label
+        statuses=all_statuses(db.session)
+        for id in countries:countries[id]['geoStatus']=label(statuses.get(int(id),'peripheral'))
+    except Exception:
+        current_app.logger.exception('Ekran Świat: statusy geopolityczne')
     city_population={region:int(total or 0) for region,total in db.session.execute(select(Miasto.region_id,func.sum(Miasto.miasto_populacja)).group_by(Miasto.region_id))}
     terrains={id:(name or code or '') for id,name,code in db.session.execute(select(DictRegionTeren.id,DictRegionTeren.nazwa,DictRegionTeren.kod))}
     regions={}

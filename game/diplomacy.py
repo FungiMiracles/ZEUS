@@ -2,7 +2,7 @@
 import unicodedata
 
 from game.governance import controller_id
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for, current_app
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for, current_app, session
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import lazyload
@@ -121,6 +121,12 @@ def page():
     ceasefires = ceasefire_map(db.session, country.PANSTWO_ID, now)   # 17 Nov 2026: zawieszenie broni na określony czas
     from services.natural_resources import normalized as normalize_relation
     names = {id: name for id, name, status in countries}
+    from game.geopolitics import all_statuses as geo_statuses, label as geo_label   # 3 Dec 2026: WYM0037 a.iii
+    geo = geo_statuses(db.session)
+    from game.sanctions import entitled as sanction_entitled, ready as sanctions_ready   # 3 Dec 2026: WYM0033 b, c
+    from flask import current_app as flask_app
+    may_sanction = ("game_geopolitics" in flask_app.blueprints and sanctions_ready(db.session)
+                    and geo.get(country.PANSTWO_ID) in ('hegemon', 'continental'))
     active_ids={id for id,name,status in countries if status=='aktywne'}
     for country_id, name,status in countries:
         owner_id = controller_id(db.session, country_id)
@@ -155,6 +161,9 @@ def page():
             "joinWars": join_wars,
             "peaceGraceUntil": grace_until.strftime('%d.%m.%Y %H:%M') if grace_until is not None else None,
             "ceasefireUntil": ceasefire_until.strftime('%d.%m.%Y %H:%M') if ceasefire_until is not None else None,
+            "geoStatus": geo.get(owner_id, 'peripheral'), "geoStatusLabel": geo_label(geo.get(owner_id, 'peripheral')),
+            "canSanction": bool(may_sanction and not own and owner_id in active_ids and sanction_entitled(db.session, country.PANSTWO_ID, owner_id, geo)),
+            "sanctionTargetId": owner_id,
         }
     # 16 Nov 2026: „Trwające konflikty” — wszystkie wojny kinetyczne na świecie (pary państw), nie tylko wojny gracza.
     known={id for id,name,status in countries}
@@ -180,8 +189,21 @@ def page():
         game_active_page="diplomacy", relations=relations, diplomacy_proposals=proposals, diplomacy_bulk_url=bulk_url, world_wars=world_wars,
         legend=[{"name": item.relacja_nazwa, "color": colors[item.relacja_id]} for item in relations],
         diplomacy_map={"peaceGraceDays": PEACE_GRACE_DAYS, "ceasefireDays": [CEASEFIRE_MIN_DAYS, CEASEFIRE_MAX_DAYS], "relationRanks": {id:relation_rank(label) for id,label in relation_labels.items()}, "pactRelations": [id for id,label in relation_labels.items() if is_pact(label)], "countries": data, "countriesUrl": url_for('region_sovereignty.country_boundaries'),
-                       "actionUrl": url_for("game_diplomacy.create_action")},
+                       "actionUrl": url_for("game_diplomacy.create_action"), "sanctions": sanctions_config(country.PANSTWO_ID)},
     )
+
+
+def sanctions_config(country_id):
+    """3 Dec 2026 (ZEUS-GAME-0004 / WYM0033): okno sankcji — towary z ikonami jak w panelu handlu, czas trwania, aktywne sankcje."""
+    from game.commerce import goods_catalog, goods_order
+    from game.sanctions import MONTHS, summary
+    from flask import current_app
+    if "game_geopolitics" not in current_app.blueprints:   # moduł statusu geopolitycznego niezarejestrowany — bez sankcji
+        return None
+    catalog = goods_catalog()
+    return {"goods": [{"code": code, "label": catalog[code]["label"], "icon": catalog[code]["icon"]} for code in goods_order() if code in catalog],
+            "months": list(MONTHS), "imposeUrl": url_for("game_geopolitics.impose_sanctions"), "liftUrl": url_for("game_geopolitics.lift_sanctions"),
+            "csrf": session.get("game_csrf_token", ""), "summary": summary(db.session, country_id)}
 
 
 @diplomacy_bp.post("/akcje")

@@ -385,6 +385,17 @@ def proposal_options(ctx):
             accept=dict(effects={'alliances':1.0 if pact else .5,'trade':.3},traits={'agreeableness':.8,'solidarity':.3,'isolationism':-.6,'alliance_loyalty':.4 if pact else 0},
                         categories={'hegemonic':.8 if pact else .3,'isolationist':-.6},base=2.0)
             reject=dict(effects={'alliances':-.3},traits={'agreeableness':-.6,'isolationism':.6,'provocation':.3},categories={'isolationist':.6},base=0.0)
+        # 3 Dec 2026 (ZEUS-GAME-0004): przywileje statusu geopolitycznego wnioskującego (bazy, kopalnie, poprawa stosunków)
+        privilege_kind={'BASE_PERMIT':'base','MINING_PERMIT':'mine','RELATION':'relation'}.get(row.kind)
+        if privilege_kind:
+            try:
+                from game.paga2 import geostatus
+                bonus=geostatus.privilege(ctx,other,privilege_kind)
+                if bonus:
+                    note=geostatus.privilege_note(ctx,other,privilege_kind)
+                    accept['base']=accept.get('base',0)+bonus;reject['base']=reject.get('base',0)-bonus
+                    accept['notes']=list(accept.get('notes',[]))+[note]
+            except Exception:pass
         accept_payload=dict(payload)
         if row.kind=='JOIN_WAR':
             accept_payload.update(join_goal=join_goal,enemy_id=params.get('enemy_id'))
@@ -401,10 +412,52 @@ def proposal_options(ctx):
     return options
 
 
+def sanction_options(ctx):
+    """3 Dec 2026 (ZEUS-GAME-0004 / WYM0033, WYM0036 f, WYM0027 d): hegemon lub potęga kontynentalna PAGA2 nakłada sankcje
+    gospodarcze na częstego sprawcę wykrytego sabotażu albo (potęga kontynentalna, przy złych stosunkach) na państwo budujące
+    wpływy na jej kontynencie. Hegemon jest odporny na sankcje — nie jest celem. Wszystkie towary; czas trwania rośnie
+    z liczbą prób i rewanżyzmem."""
+    from game.paga2 import geostatus,sabotage
+    own=geostatus.status(ctx,ctx.country_id)
+    if own not in ('hegemon','continental'):return []
+    t=ctx.traits;relations=ctx.situation.get('relations',{})
+    bad=lambda other:(relations.get(other) or {}).get('relation','neutralne') in geostatus.BAD_RELATIONS
+    reasons={}
+    for other,count in sabotage.sanction_candidates(ctx):reasons[other]=(4.0+1.5*min(4,count),count,f'odpowiedź na {count} wykryte próby sabotażu')
+    data=geostatus._session_data(ctx)
+    if own=='continental':
+        for other in data['influence']:
+            if bad(other):reasons.setdefault(other,(0.0,1,'obce wpływy na kontynencie'))
+    if not reasons:return []
+    from sqlalchemy.orm import Session
+    from game.sanctions import entitled,Sanction,ready
+    from game.trade_service import CODES
+    options=[]
+    with Session(db.engine) as session:
+        if not ready(session):return []
+        imposed={row.target_id for row in session.scalars(select(Sanction).where(Sanction.imposer_id==ctx.country_id,Sanction.status=='active'))}
+        for other,(base,count,why) in reasons.items():
+            if other in imposed or other in ctx.situation.get('allies',[]):continue
+            if data['status'].get(other)=='hegemon':continue   # hegemon jest odporny na sankcje (WYM0033 f)
+            if not entitled(session,ctx.country_id,other,data['status']):continue
+            months=3 if count<=2 and t.get('revenge',50)<60 else 6 if count<=3 else 12
+            options.append(Option(key=f'diplomacy:sanctions:{other}',domain='diplomacy',action='SANCTIONS',label=f'Sankcje gospodarcze wobec państwa {other} na {months} mies. ({why})',
+                                  target=other,stance='hostile',effects={'trade':-.3,'alliances':-.2,'conquest':.2},
+                                  traits={'revenge':.6,'provocation':.4,'regional_dominance':.5,'ambition':.3,'agreeableness':-.5,'trade_propensity':-.4},
+                                  categories={'hegemonic':.6,'imperialist':.4,'economic':-.3},base=base-3.0,
+                                  notes=['Sankcje obejmują sprzedaż i zakup wszystkich towarów przez państwa w stosunkach od neutralnych w górę z nakładającym.'],
+                                  payload={'kind':'SANCTIONS','target_id':other,'months':months,'goods':sorted(CODES),'group':f'sanctions:{other}'}))
+    return options
+
+
 def propose(ctx):
     options=relation_options(ctx,dictionaries())+proposal_options(ctx)
     try:options+=join_request_options(ctx)
     except Exception:pass
+    try:options+=sanction_options(ctx)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('PAGA2: opcje sankcji')
     return options
 
 
@@ -419,6 +472,10 @@ def execute(ctx,option):
             own,_=strength(ctx,p['enemy_id'])
             war_plans.create(ctx,p['enemy_id'],kind='ALLY_SUPPORT',ally=option.target,reason=f'Przystąpienie do wojny sojusznika {option.target} (warunki A/B/C spełnione).',
                              goal=p['join_goal'],stage='ACTIVE',first_operation=True,power=own)
+    elif option.action=='SANCTIONS':
+        from uuid import uuid5,NAMESPACE_URL
+        status,data=ctx.call('/game/status-geopolityczny/sankcje',json={'target_id':p['target_id'],'goods':p['goods'],'months':p['months'],
+                                                                         'request_id':str(uuid5(NAMESPACE_URL,f'paga2:{ctx.request_key}:{option.key}'))})
     else:
         form={'kind':p['kind'],'target_id':str(p['target_id'])}
         if p.get('relation_id'):form['relation_id']=str(p['relation_id'])

@@ -152,9 +152,19 @@
         heading.append(flag, title);
         const text = document.createElement("p");
         text.textContent = `${country.relation} · ${country.state}`;
-        box.append(heading, text);
+        box.append(heading);
+        // 3 Dec 2026 (ZEUS-GAME-0004 / WYM0037 a.iii): status geopolityczny na plakietce
+        if (country.geoStatusLabel) { const badge = document.createElement("span"); badge.className = "geo-badge geo-" + (country.geoStatus || "peripheral"); badge.textContent = country.geoStatusLabel; const holder = document.createElement("p"); holder.className = "diplomacy-geo-status"; holder.append(badge); box.append(holder); }
+        box.append(text);
         if (country.peaceGraceUntil) { const grace = document.createElement("small"); grace.textContent = `Karencja po pokoju do ${country.peaceGraceUntil}`; box.append(grace); }
         if(country.pagaConfigured){const note=document.createElement("small");note.textContent="Skonfigurowano w PAGA";box.append(note);}
+        // 3 Dec 2026 (ZEUS-GAME-0004 / WYM0033 c): „Nałóż sankcje” — hegemon lub potęga kontynentalna (na swoim kontynencie)
+        if (country.canSanction && window.GameSanctions) {
+            const line = document.createElement("p"), button = document.createElement("button");
+            button.type = "button"; button.textContent = "Nałóż sankcje"; button.className = "diplomacy-action-button action-sanctions";
+            button.addEventListener("click", () => { map.closePopup(); window.GameSanctions.open(country.sanctionTargetId, country.name); });
+            line.append(button); box.append(line);
+        }
         if (!country.canAct) {
             const note = document.createElement("p");
             note.textContent = country.own ? "Twoje państwo." : "Brak aktywnego gracza lub autonomii — działania niedostępne.";

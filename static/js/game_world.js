@@ -26,7 +26,7 @@ function iconTip(src, title, lines, round = false) {
 }
 function countryTip(id) {
   const c = config.countries[String(id)]; if (!c) return null;
-  return iconTip(c.flag, c.fullName || c.name, [`Ustrój: ${c.regime || 'brak danych'}`, `Populacja: ${mln(c.population)}`, `PKB: ${c.gdp || 'brak danych'}`], true);
+  return iconTip(c.flag, c.fullName || c.name, [`Ustrój: ${c.regime || 'brak danych'}`, `Populacja: ${mln(c.population)}`, `PKB: ${c.gdp || 'brak danych'}`, ...(c.geoStatus ? [`Status geopolityczny: ${c.geoStatus}`] : [])], true);
 }
 Promise.all([load(config.countriesUrl), load(config.regionsUrl)]).then(([countries, regions]) => {
   // --- widok polityczny: państwa ---

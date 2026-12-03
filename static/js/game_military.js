@@ -161,6 +161,7 @@
                 else if(kind==='defense'){if(mine)defenseOperations(item,sink);}
                 else if(mine&&(kind==='mine'||item.health>0))defenseActions(kind,item.id,sink);
                 if(config.mode==='war'&&!mine&&(ATTACK_TARGETS.includes(kind)||kind==='city'))attackButtons(String(selected),sink);
+                if(config.mode==='war'&&!mine&&SABOTAGE_KINDS.includes(kind))sabotageButton(String(item.regionId),{kind,id:Number(item.id)},sink);
             },name?`Opcje: ${name}`:'Opcje obiektu',options);
         }finally{regionLocked=locked;}
     }
@@ -175,6 +176,7 @@
                     if(own(id)||permitRegion(id)){button('Rozmieść bazę',()=>deployDialog(id),sink,config.baseIcon);lockButton(sink.lastElementChild);}
                     window.GameRadar?.buildButton?.(id,sink);
                 }else attackButtons(String(id),sink);
+                if(config.mode!=='defense')sabotageButton(String(id),null,sink);
             },`Opcje regionu: ${config.regions[id]?.name||''}`,{layout:'row'});
         }finally{regionLocked=locked;}
     }
@@ -381,6 +383,42 @@
     const attackMenuTarget=()=>selectedTarget?ATTACK_TARGETS.includes(selectedTarget.kind):!!selectedCity;
     // Czy bieżący wybór (region, miasto albo cel) należy do obcego państwa (28 Nov 2026: wojna nie jest już wymagana).
     function enemySelection(){const region=config.regions[selected];return !!region&&config.mode==='war'&&foreignCountry(selectedTarget?.countryId ?? (selectedCity?config.cities[selectedCity]?.countryId:null) ?? region.countryId);}
+    // 3 Dec 2026 (ZEUS-GAME-0004 / WYM0036): sabotaż obiektu przez agenta wywiadu — elektrownia, fabryka, kopalnia, linia kolejowa, baza.
+    const SABOTAGE_KINDS=['power','factory','mine','base'];
+    function sabotageButton(regionId,preset,parent){
+        const setup=config.sabotage,region=config.regions[regionId];
+        if(!setup||!region||config.mode!=='war'||!foreignCountry(region.countryId)&&!preset)return;
+        button('Sabotuj obiekt',()=>sabotageDialog(regionId,preset),parent,setup.icon,true);
+    }
+    function sabotageDialog(regionId,preset){
+        const setup=config.sabotage,confirm=document.getElementById('military-dialog-confirm');
+        let data=null;
+        modal('Sabotuj obiekt — '+(config.regions[regionId]?.name||''),()=>{
+            confirm.textContent='Zleć sabotaż';confirm.disabled=true;
+            const status=make('p','Wczytywanie obiektów i agentów…');fields.append(status);
+            fetch(setup.targetsUrl+'?region_id='+encodeURIComponent(regionId),{credentials:'same-origin'}).then(r=>r.json().then(body=>{if(!r.ok)throw new Error(body.error||'Nie udało się wczytać celów.');return body;})).then(body=>{
+                data=body;status.remove();
+                if(!body.targets.length){fields.append(make('p','Brak znanych obiektów obcego państwa w tym regionie (elektrownie, kopalnie i bazy muszą zostać wcześniej rozpoznane przez wywiad).'));return;}
+                if(!body.agents.length){fields.append(make('p','Brak wolnych agentów. Zrekrutuj agenta w panelu Wywiadu wojskowego.'));return;}
+                const target=choose('Obiekt','target',body.targets.map(t=>[t.kind+':'+t.id,`${t.label}: ${t.name} — życie ${t.health}%`]));
+                if(preset)target.value=preset.kind+':'+preset.id;
+                const agent=choose('Agent','agent_id',body.agents.map(a=>[a.id,`${a.name} — poziom ${a.level}`]));
+                const quote=make('p',null,'military-sabotage-quote');fields.append(quote);
+                fields.append(make('p',body.protectionNote,'military-salvo-note'));
+                const update=()=>{const level=body.agents.find(a=>a.id===Number(agent.value))?.level,rule=body.levels[level];
+                    quote.textContent=rule?`Szansa powodzenia (przed kontrwywiadem): ${rule.chance}%. Uszkodzenie: do ${rule.damage}% życia obiektu. Koszt: ${number(Number(rule.cost))} ROI z budżetu służb specjalnych (dostępne: ${number(Number(body.budgetAvailable))} ROI). Czas: ${rule.days} dni Entendy.`:'';
+                    const short=rule&&Number(rule.cost)>Number(body.budgetAvailable);quote.classList.toggle('military-range-error',!!short);confirm.disabled=!rule||short;};
+                agent.onchange=update;update();
+            }).catch(error=>{status.textContent=error.message;});
+        },async form=>{
+            if(!data)return;
+            const [kind,id]=String(form.get('target')).split(':');
+            const response=await fetch(setup.changeUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':config.csrf},
+                body:JSON.stringify({action:'sabotage',request_id:crypto.randomUUID(),agent_id:Number(form.get('agent_id')),target_kind:kind,target_id:Number(id),region_id:Number(regionId)})});
+            const result=await response.json();if(!response.ok)throw new Error(result.error||'Nie udało się zlecić sabotażu.');
+            dialog.close();document.getElementById('military-feedback').textContent='Agent wyruszył. Raport z sabotażu otrzymasz w powiadomieniach i w panelu Wywiadu wojskowego.';
+        });
+    }
     function attackButtons(id,parent){
         if(!enemySelection())return;
         const region=config.regions[id];

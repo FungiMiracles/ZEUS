@@ -36,9 +36,21 @@ HYBRID={
     'rail_explosive':('Ładunek wybuchowy na kolei','region_stan_infra_kolejowej','kolej',2),
 }
 MISSIONS.update({key:label for key,(label,_,_,_) in HYBRID.items()})
+# 3 Dec 2026 (ZEUS-GAME-0004 / WYM0036): sabotaż obiektu zlecany z panelu wojennego (game.sabotage_service) — poza listą MISSIONS
+# ekranu wywiadu i PAGA (wymaga wskazania obiektu); wrogie działanie wobec państwa celu jak misje hybrydowe.
+SABOTAGE='sabotage'
+HOSTILE=(*HYBRID,SABOTAGE)
+LABELS={**MISSIONS,SABOTAGE:'Sabotaż obiektu'}
 
 
-def mission_days(kind):
+def mission_label(kind):
+    return LABELS.get(kind,kind)
+
+
+def mission_days(kind,level=None):
+    if kind==SABOTAGE:
+        from game.sabotage_service import days
+        return days(level or 1)
     return 2 if kind in HYBRID else 4
 
 
@@ -111,6 +123,16 @@ def operate_in_transaction(session,country_id,data,now=None,*,dry_run=False):
         if natural(data.get('expected_level'),'Poziom ochrony',1)!=level:raise FinanceConflict('Poziom ochrony zmienił się. Odśwież ekran.')
         if level>=7:raise FinanceError('Ochrona osiągnęła maksymalny poziom 7.')
         cost=COUNTER_COSTS[level]
+    elif action=='sabotage':
+        from game import sabotage_service
+        agent=session.scalar(select(IntelligenceAgent).where(IntelligenceAgent.id==natural(data.get('agent_id'),'Agent',1),IntelligenceAgent.panstwo_id==country_id).with_for_update())
+        if agent is None:raise FinanceError('Agent nie należy do gracza.')
+        if agent.captured_at is not None:raise FinanceError('Agent został schwytany i nie jest dostępny.')
+        if session.scalar(select(IntelligenceMission.id).where(IntelligenceMission.agent_id==agent.id,IntelligenceMission.completed_at.is_(None))):raise FinanceError('Agent już wykonuje misję.')
+        now=now or game_now()
+        target_kind,object_id,region_id,target_id,target_name=sabotage_service.resolve(session,country_id,data,now)
+        kind=SABOTAGE;region=session.get(Region,region_id)
+        cost=sabotage_service.cost(agent.level)
     elif action=='mission':
         kind=data.get('kind')
         if not isinstance(kind,str) or kind not in MISSIONS:raise FinanceError('Wybierz dostępną misję.')
@@ -142,7 +164,8 @@ def operate_in_transaction(session,country_id,data,now=None,*,dry_run=False):
         if record is None:record=CounterIntelligence(panstwo_id=country_id,level=1);session.add(record)
         record.level=level+1
     else:
-        mission=IntelligenceMission(panstwo_id=country_id,agent_id=agent.id,region_id=region.region_id if region else None,target_country_id=target_id,region_name=target_name,kind=kind,starts_at=now,ends_at=now+timedelta(days=mission_days(kind)))
+        mission=IntelligenceMission(panstwo_id=country_id,agent_id=agent.id,region_id=region.region_id if region else None,target_country_id=target_id,region_name=target_name[:255],kind=kind,starts_at=now,ends_at=now+timedelta(days=mission_days(kind,agent.level)))
+        if kind==SABOTAGE:mission.report={'target':{'kind':target_kind,'id':object_id,'name':target_name,'level':agent.level}}
         session.add(mission)
     session.add(IntelligenceExpense(panstwo_id=country_id,budget_id=budget.id,amount=cost,request_id=request_id,payload=payload))
     session.flush()
@@ -220,17 +243,21 @@ def collect_report(session,mission):
 
 def complete_missions(session,now,country_id=None):
     query=select(IntelligenceMission).where(IntelligenceMission.completed_at.is_(None),IntelligenceMission.ends_at<=now)
-    if country_id is not None:query=query.where(or_(IntelligenceMission.panstwo_id==country_id,and_(IntelligenceMission.target_country_id==country_id,IntelligenceMission.kind.in_(HYBRID))))
+    if country_id is not None:query=query.where(or_(IntelligenceMission.panstwo_id==country_id,and_(IntelligenceMission.target_country_id==country_id,IntelligenceMission.kind.in_(HOSTILE))))
     due=list(session.execute(query.with_only_columns(IntelligenceMission.id,IntelligenceMission.panstwo_id,IntelligenceMission.target_country_id)))
     if not due:return
     ids={id for row in due for id in (row.panstwo_id,row.target_country_id)}
     list(session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID.in_(ids)).order_by(Panstwo.PANSTWO_ID).with_for_update()))
     for mission in session.scalars(query.where(IntelligenceMission.id.in_([row.id for row in due])).order_by(IntelligenceMission.id).with_for_update().execution_options(populate_existing=True)):
         agent=session.get(IntelligenceAgent,mission.agent_id)
-        chance=AGENT_CHANCES[agent.level-1]*(100-COUNTER_PROTECTION[counter_level(session,mission.target_country_id)-1])
+        if mission.kind==SABOTAGE:
+            from game import sabotage_service
+            base_chance=sabotage_service.chance(((mission.report or {}).get('target') or {}).get('level') or agent.level)
+        else:base_chance=AGENT_CHANCES[agent.level-1]
+        chance=base_chance*(100-COUNTER_PROTECTION[counter_level(session,mission.target_country_id)-1])
         mission.effective_chance=chance;mission.success=randbelow(10000)<chance
-        if mission.kind in HYBRID:
-            report=hybrid_report(session,mission,mission.success,now)
+        if mission.kind in HOSTILE:
+            report=sabotage_service.apply(session,mission,mission.success,now) if mission.kind==SABOTAGE else hybrid_report(session,mission,mission.success,now)
             captured=not mission.success and not report.get('invalid_target') and randbelow(100)<COUNTER_PROTECTION[counter_level(session,mission.target_country_id)-1]
             if captured:agent.captured_at=now
             attributed=bool(captured) or (not report.get('invalid_target') and counter_level(session,mission.target_country_id)>=ATTRIBUTION_LEVEL)
@@ -241,20 +268,21 @@ def complete_missions(session,now,country_id=None):
         mission.completed_at=now
         owner=country_user_id(session,mission.panstwo_id)
         if owner is not None:
-            notice=GameNotification(user_id=owner,notification_type='SYSTEM',system_text=f'Wywiad wojskowy: {MISSIONS[mission.kind]} — {'państwo' if mission.kind=='warehouses' else 'region'} {mission.region_name}. '+('Misja zakończona powodzeniem.' if mission.success else 'Misja nie powiodła się.'),created_at=utc_now())
+            notice=GameNotification(user_id=owner,notification_type='SYSTEM',system_text=f'Wywiad wojskowy: {mission_label(mission.kind)} — {'państwo' if mission.kind=='warehouses' else 'obiekt' if mission.kind==SABOTAGE else 'region'} {mission.region_name}. '+('Misja zakończona powodzeniem.' if mission.success else 'Misja nie powiodła się.'),created_at=utc_now())
             session.add(notice);session.flush();mission.notification_id=notice.id
-        if mission.kind in HYBRID:
+        if mission.kind in HOSTILE:
             victim=country_user_id(session,mission.target_country_id)
             outcome='Sabotaż zakończony powodzeniem.' if mission.success else 'Próba sabotażu nie powiodła się.'
             capture=' Agent został schwytany przez służby kraju sabotowanego i nie wraca.' if mission.report.get('captured') else ' Agent wrócił do kraju.'
             damage=mission.report.get('damage')
-            effect=f' Infrastruktura: {damage["before"]} → {damage["after"]}.' if damage else ''
+            effect=(f' Infrastruktura: {damage["before"]} → {damage["after"]}.' if mission.kind!=SABOTAGE or damage.get('kind')=='rail' else
+                    f' Życie obiektu: {damage["before"]}% → {damage["after"]}%.'+(' Obiekt zniszczony.' if damage.get('destroyed') else '')) if damage else ''
             if owner is not None:notice.system_text+=capture+effect
             culprit=''
             if mission.report.get('attributed'):
                 name=session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==mission.panstwo_id)) or f'państwo {mission.panstwo_id}'
                 culprit=f' Kontrwywiad ustalił sprawcę: {name}.'
-            if victim is not None:session.add(GameNotification(user_id=victim,notification_type='SYSTEM',system_text=f'Działania hybrydowe: {MISSIONS[mission.kind]} — {'państwo' if mission.kind=='warehouses' else 'region'} {mission.region_name}. '+outcome+effect+(' Schwytano obcego agenta.' if mission.report.get('captured') else '')+culprit,created_at=utc_now()))
+            if victim is not None:session.add(GameNotification(user_id=victim,notification_type='SYSTEM',system_text=f'Działania hybrydowe: {mission_label(mission.kind)} — {'obiekt' if mission.kind==SABOTAGE else 'region'} {mission.region_name}. '+outcome+effect+(' Schwytano obcego agenta.' if mission.report.get('captured') else '')+culprit,created_at=utc_now()))
     session.flush()
 
 
@@ -268,6 +296,6 @@ def known_ids(session,country_id,kind):
 
 
 def mission_details(mission):
-    return {'title':MISSIONS[mission.kind]+' — '+mission.region_name,'success':mission.success,
+    return {'title':mission_label(mission.kind)+' — '+mission.region_name,'success':mission.success,
             'date':mission.ends_at.strftime('%d.%m.%Y %H:%M'),'chance':f'{(mission.effective_chance or 0)/100:.2f}%',
             'entries':(mission.report or {}).get('entries',[]),'completed':mission.completed_at is not None}

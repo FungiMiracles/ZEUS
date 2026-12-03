@@ -95,8 +95,16 @@ def credit(session, country_id):
             'reserve': account.reserve_balance if account else ZERO}
 
 
-def country_limit(pool):
-    return (pool * COUNTRY_SHARE).quantize(CENT, rounding=ROUND_DOWN)
+def country_share(session=None, country_id=None):
+    """3 Dec 2026 (ZEUS-GAME-0004): hegemon — 30%, potęga kontynentalna — 20% rocznej puli; pozostałe państwa 10%."""
+    if session is None or country_id is None:
+        return COUNTRY_SHARE
+    from game.geopolitics import imf_share
+    return imf_share(session, country_id) or COUNTRY_SHARE
+
+
+def country_limit(pool, session=None, country_id=None):
+    return (pool * country_share(session, country_id)).quantize(CENT, rounding=ROUND_DOWN)
 
 
 def borrowed_in_year(session, country_id, year):
@@ -186,7 +194,7 @@ def request_loan(user_id, data):
         info = credit(session, country)
         account = account_for(session, country)
         remaining = fund.pool - fund.lent
-        country_left = country_limit(fund.pool) - borrowed_in_year(session, country, now.year)
+        country_left = country_limit(fund.pool, session, country) - borrowed_in_year(session, country, now.year)
         reason = None
         if info['budget'] is None:
             reason = 'Państwo nie ma zatwierdzonego budżetu — MFW nie może ocenić zdolności kredytowej.'
@@ -196,7 +204,7 @@ def request_loan(user_id, data):
             reason = (f'Kwota przekracza zdolność kredytową państwa ({info["capacity"]} ROI: 25% transzy podatkowej ostatniego budżetu '
                       f'{info["base"]} ROI pomniejszone o dług w MFW {info["imf"]} ROI i u innych państw {info["states"]} ROI).')
         elif amount > country_left:
-            reason = f'Kwota przekracza roczny limit państwa w MFW (10% puli; pozostało {max(ZERO, country_left)} ROI w roku {now.year}).'
+            reason = f'Kwota przekracza roczny limit państwa w MFW ({country_share(session, country) * 100:.0f}% puli; pozostało {max(ZERO, country_left)} ROI w roku {now.year}).'
         elif amount > remaining:
             reason = f'MFW nie ma wystarczających środków w roku {now.year} (pozostało {remaining} ROI).'
         loan = ImfLoan(borrower_id=country, requested_by=user_id, amount=amount, outstanding=ZERO if reason else amount,
@@ -354,7 +362,7 @@ def imf_state(session, country_id):
                     'createdAt': loan.created_at.isoformat() + 'Z', 'createdGameAt': loan.created_game_at.isoformat() + 'Z'})
     active = any(item['status'] == 'active' for item in own)
     borrowed = borrowed_in_year(session, country_id, year)
-    limit = country_limit(pool)
+    limit = country_limit(pool, session, country_id)
     max_loan = ZERO if active else max(ZERO, min(info['capacity'], pool - lent, limit - borrowed))
     return {'countryId': country_id, 'year': year, 'pool': str(pool), 'lent': str(lent), 'remaining': str(pool - lent),
             'borrowers': [{**r, 'borrowedYear': str(r['borrowedYear']), 'outstanding': str(r['outstanding'])} for r in rows],
@@ -364,7 +372,7 @@ def imf_state(session, country_id):
                        'countryLimit': str(limit), 'countryBorrowed': str(borrowed), 'countryLeft': str(max(ZERO, limit - borrowed))},
             'reserve': str(info['reserve']), 'outstanding': str(info['imf']), 'dueNow': str(due_amount(session, country_id, key)),
             'loans': own, 'rules': {'capacityShare': '25', 'collectionShare': '65', 'cycles': REPAYMENT_CYCLES,
-                                    'interestRate': str(INTEREST_RATE * 100), 'countryShare': '10'}}
+                                    'interestRate': str(INTEREST_RATE * 100), 'countryShare': f'{country_share(session, country_id) * 100:.0f}'}}
 
 
 def _periods_between(current, due):

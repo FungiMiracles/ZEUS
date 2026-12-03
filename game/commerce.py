@@ -31,6 +31,12 @@ def resource_catalog():
         'technologyLabel':TECHNOLOGIES[MINE_RULES[code][1]]['label'],
         'levels':[{'level':i+1,'cost':cost*1000000000,'dailyExtraction':MINE_RULES[code][3][i]} for i,cost in enumerate(MINE_RULES[code][2])]} for (code,label),file in zip(RESOURCES,files)}
 
+def goods_label(code):
+    """3 Dec 2026: nazwa towaru bez adresów ikon (działa poza żądaniem HTTP)."""
+    from game.industry_catalog import GOODS
+    return dict(RESOURCES).get(code) or (GOODS.get(code) or (None,))[0] or (AMMUNITION_LABEL if code==AMMUNITION else code)
+
+
 def goods_catalog():
     from game.industry_catalog import GOODS
     return {**resource_catalog(),**{code:{'label':label,'icon':url_for('static',filename='icons/'+file,v='20261108-ui2')} for code,(label,file) in GOODS.items()},AMMUNITION:{'label':AMMUNITION_LABEL,'icon':url_for('static',filename='icons/AMMO.svg')}}
@@ -77,8 +83,10 @@ def trade_state(country_id):
     own_airports=[a for a in working if a.panstwo_id in own_ids]
     city_names=dict(db.session.execute(select(Miasto.miasto_id,Miasto.miasto_nazwa)).all())
     offers=[]
+    from game.sanctions import blocking,forced_exclusions   # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0033)
     for offer in db.session.scalars(select(TradeOffer).where(TradeOffer.status=='open').order_by(TradeOffer.id.desc())):
         if country_id!=offer.panstwo_id and (country_id in offer.excluded or (AMMUNITION in offer.cargo and not ammunition_allowed(db.session,offer.panstwo_id,country_id))):continue
+        if country_id!=offer.panstwo_id and blocking(db.session,offer.panstwo_id,country_id,offer.cargo):continue
         from game.warehouse import warehouse_city
         origin=warehouse_city(db.session,controller_id(db.session,offer.panstwo_id))
         offers.append({'id':offer.id,'sellerId':offer.panstwo_id,'seller':names.get(offer.panstwo_id,''),'flag':url_for('static',filename='flags/'+names.get(offer.panstwo_id,'').replace(' ','_')+'.jpg'),'cargo':offer.cargo,'price':str(offer.price),
@@ -109,6 +117,7 @@ def trade_state(country_id):
         'airports':{str(a.miasto_id):{'name':a.name,'position':[a.map_x,a.map_y],'own':a.panstwo_id in own_ids,'country':names.get(a.panstwo_id,'')} for a in working},
         'ownAirports':[str(a.miasto_id) for a in own_airports],'airSpeed':AIR_SPEED,'railSpeed':RAIL_SPEED,
         'customs':str(customs_rates(db.session).get(country_id,0)),
+        'sanctions':{'forced':{str(target):item for target,item in forced_exclusions(db.session,country_id).items()}},
         'ownPorts':own,'ownTariff':str(tariffs.get(country_id,0)),'countries':{str(id):name for id,name in names.items() if controller_id(db.session,id)==id},
         'gameNow':game_now().isoformat()+'Z','timeMultiplier':get_time_multiplier()}
 
@@ -151,6 +160,8 @@ def delivery():
     except ValueError:return jsonify(error='Nieprawidłowa oferta.'),400
     offer=db.session.get(TradeOffer,offer_id)
     if offer is None or offer.status!='open' or country.PANSTWO_ID in (offer.excluded or []) or offer.panstwo_id==country.PANSTWO_ID:return jsonify(error='Oferta nie jest dostępna.'),404
+    from game.sanctions import blocking
+    if blocking(db.session,offer.panstwo_id,country.PANSTWO_ID,offer.cargo):return jsonify(error='Oferta nie jest dostępna — sankcje gospodarcze.'),404
     options=delivery_options(db.session,offer,country.PANSTWO_ID)
     db.session.rollback()
     response=jsonify(offerId=offer_id,options=options);response.headers['Cache-Control']='no-store';return response

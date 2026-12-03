@@ -27,6 +27,10 @@ def unfriendly(ctx):
     result=set(s.get('at_war',[]))
     if t.get('isolationism',50)>=40 or t.get('provocation',50)>=60 or t.get('revenge',50)>=60:result|=set(s.get('hostile',[]))
     if t.get('revenge',50)>=50:result|={other for other,link in ctx.relationships.items() if link.get('status')=='historical_hostile'}
+    try:   # 3 Dec 2026 (WYM0036 f): częsty sprawca wykrytego sabotażu — oferty zablokowane
+        from game.paga2.sabotage import offer_blocked
+        result|=offer_blocked(ctx)
+    except Exception:pass
     return result-set(s.get('allies',[]))
 
 

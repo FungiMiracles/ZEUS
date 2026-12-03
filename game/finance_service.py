@@ -218,7 +218,7 @@ def _general_tax_basis(session,country_id):
     return capture_basis(session,country_id)
 
 
-def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, revenue_basis=None, share=Decimal("0.5"), imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, military_upkeep=None):
+def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, revenue_basis=None, share=Decimal("0.5"), imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, military_upkeep=None, status_bonus_rate=ZERO):
     """Czyste obliczenia. Funkcja nie korzysta z bazy."""
 
     with localcontext() as context:
@@ -271,12 +271,15 @@ def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, re
         rail_income = money(rail_bonus(gdp, population, rail_population or 0, rail_infrastructure), "Dochody z kolei")
         # 20 Nov 2026: dochody z połączeń lotniczych — (ludność A + ludność B) × 10 ROI za czynne połączenie (game.airports).
         air_income = money(air_income or ZERO, "Dochody z lotnictwa")
+        # 3 Dec 2026 (ZEUS-GAME-0004): premia za status geopolityczny — +3/6/9/11% dochodów okresu (podatki, kolej, lotnictwo),
+        # liczona po wszystkich innych dochodach (game.geopolitics.budget_bonus_rate).
+        status_income = money((tax_total + rail_income + air_income) * Decimal(status_bonus_rate or ZERO), "Premia za status geopolityczny")
         # 18 Nov 2026: zaległy dług w MFW pobierany przed podziałem — najwyżej 65% środków budżetu (game.imf).
         from game.imf import collection_amount
-        imf_collection = collection_amount(money(imf_due or ZERO, "Dług w MFW"), reserve + tax_total + rail_income + air_income)
+        imf_collection = collection_amount(money(imf_due or ZERO, "Dług w MFW"), reserve + tax_total + rail_income + air_income + status_income)
         # 23 Nov 2026: utrzymanie wojska (game.military_upkeep) pobierane po spłacie MFW, przed podziałem; gdy środków nie
         # starcza — tyle, ile jest (reszta to demobilizacja przy zatwierdzeniu). None — zasada wyłączona (budżet testowy).
-        available = reserve + tax_total + rail_income + air_income - imf_collection
+        available = reserve + tax_total + rail_income + air_income + status_income - imf_collection
         military_due = money(military_upkeep or ZERO, "Utrzymanie wojska")
         military_collection = min(military_due, max(ZERO, available))
         budget_total = money(available - military_collection, "Dostępne środki")
@@ -322,6 +325,8 @@ def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, re
             "rail_infrastructure": rail_infrastructure,
             "rail_income": rail_income,
             "air_income": air_income,
+            "status_income": status_income,
+            "status_bonus_rate": Decimal(status_bonus_rate or ZERO),
             "budget_total": budget_total,
             "expenditure_total": expenditure_total,
             "closing_reserve": closing_reserve,
@@ -609,7 +614,7 @@ def cover_dues(calculation, sectors):
     }
 
 
-def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, dues=None):
+def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, dues=None, status_rate=ZERO):
     """Znacznik wykrywający zmianę podstaw od ostatniego podglądu."""
 
     from game.civic_models import CountryTaxPolicy
@@ -640,6 +645,8 @@ def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_po
         data["rail_infrastructure"] = str(rail_infrastructure)
     if air_income:
         data["air_income"] = str(money(air_income))   # 20 Nov 2026: nowe lub zawieszone połączenie lotnicze zmienia dochody
+    if status_rate:
+        data["status_rate"] = str(status_rate)   # 3 Dec 2026: zmiana statusu geopolitycznego zmienia premię do budżetu
 
     payload = json.dumps(
         data,
@@ -705,6 +712,8 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
         rail_infrastructure = rail_level(session, country.PANSTWO_ID)
         from game.airports import income as air_level
         air_income = air_level(session, country.PANSTWO_ID)
+        from game.geopolitics import budget_bonus_rate
+        status_rate = budget_bonus_rate(session, country.PANSTWO_ID)
         from game.military_upkeep import serializable as upkeep_data
         dues = previous_dues(session, country.PANSTWO_ID, previous, moment)
         from game.admin_finance import tax_plan
@@ -735,6 +744,7 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
             rail_population=rail_population,
             rail_infrastructure=rail_infrastructure,
             air_income=air_income,
+            status_bonus_rate=status_rate,
         )
         # 25 Nov 2026: utrzymanie za poprzedni okres pokrywane z sektorów (wojsko — siły zbrojne; obiekty miejskie —
         # ochrona zdrowia, edukacja, infrastruktura, polityka socjalna); brakującą część pokrywa rezerwa.
@@ -759,7 +769,7 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
             "period": period,
             "has_previous": previous is not None,
             "basis_token": _basis_token(
-                country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"]
+                country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate
             ),
         })
 
@@ -941,12 +951,14 @@ def approve_in_transaction(
     rail_infrastructure = rail_level(session, country.PANSTWO_ID)
     from game.airports import income as air_level
     air_income = air_level(session, country.PANSTWO_ID)
+    from game.geopolitics import budget_bonus_rate
+    status_rate = budget_bonus_rate(session, country.PANSTWO_ID)
     from game.military_upkeep import serializable as upkeep_data
     dues = previous_dues(session, country.PANSTWO_ID, previous, captured_game_time)
 
     if not automatic and forced_by is None:
         actual_basis = _basis_token(
-            country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"]
+            country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate
         )
 
         if (
@@ -985,6 +997,7 @@ def approve_in_transaction(
             rail_population=rail_population,
             rail_infrastructure=rail_infrastructure,
             air_income=air_income,
+            status_bonus_rate=status_rate,
     )
 
     # 25 Nov 2026: utrzymanie wojska za poprzedni okres — z przydziału sił zbrojnych, brakująca część z rezerwy (przydział
@@ -1057,6 +1070,7 @@ def approve_in_transaction(
         military_upkeep_details=upkeep_details,
         rail_income=calculation["rail_income"],
         air_income=calculation["air_income"],
+        status_income=calculation["status_income"],
         expenditure_total=calculation["expenditure_total"],
         closing_reserve=calculation["closing_reserve"],
         approval_mode=approval_mode,
@@ -1133,6 +1147,14 @@ def approve_in_transaction(
             session, account, budget,
             "AIR_INCOME", "CREDIT",
             calculation["air_income"],
+            captured_real_time, captured_game_time,
+        )
+
+    if calculation["status_income"] > 0:
+        _post_transaction(
+            session, account, budget,
+            "STATUS_INCOME", "CREDIT",
+            calculation["status_income"],
             captured_real_time, captured_game_time,
         )
 

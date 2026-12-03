@@ -96,6 +96,9 @@ def init_main_routes(app):
 
         wynik = {}
         by_id = {item.PANSTWO_ID: item for item in panstwa}
+        # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0037 a.iv): status geopolityczny w dymku mapy rejestracji
+        from game.geopolitics import all_statuses as geo_statuses, label as geo_label
+        geo = geo_statuses(db.session)
 
         for panstwo in panstwa:
 
@@ -214,6 +217,8 @@ def init_main_routes(app):
                 # PODSTAWOWE
                 "nazwa": panstwo.panstwo_nazwa,
                 "pelna_nazwa": panstwo.panstwo_pelna_nazwa,
+                "status_geopolityczny": geo.get(manager_id or panstwo.PANSTWO_ID, "peripheral"),
+                "status_geopolityczny_nazwa": geo_label(geo.get(manager_id or panstwo.PANSTWO_ID, "peripheral")),
 
                 "stolica": stolice_dict.get(
                     panstwo.PANSTWO_ID

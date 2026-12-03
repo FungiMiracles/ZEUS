@@ -150,6 +150,11 @@
                     <dt class="finance-metric-icon"><img src="{{ url_for('static',filename='icons/SAMOLOT.svg') }}" alt="">Dochody z lotnisk</dt>
                     <dd data-value="air_income" data-money>—</dd>
                 </div>
+                {# 3 Dec 2026 (ZEUS-GAME-0004): premia za status geopolityczny — % dochodów okresu (podatki, kolej, lotniska) #}
+                <div data-status-income-row hidden>
+                    <dt class="finance-metric-icon"><img src="{{ url_for('static',filename='icons/STATUS GEOPOLITYCZNY.svg') }}" alt="">Premia za status geopolityczny</dt>
+                    <dd data-value="status_income" data-money>—</dd>
+                </div>
                 <div>
                     <dt>Pozostało z poprzedniego {{ fp.gen }}</dt>
                     <dd data-value="opening_reserve" data-money>—</dd>

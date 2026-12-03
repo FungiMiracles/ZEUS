@@ -196,8 +196,11 @@ def create_offer(user_id,data):
         excluded=sorted({controller_id(session,id) for id in excluded})
         existing=session.scalar(select(TradeOffer).where(TradeOffer.panstwo_id==country_id,TradeOffer.request_id==key).with_for_update())
         if existing:
-            if (existing.cargo,existing.price,existing.excluded)!=(cargo,price,excluded):raise FinanceConflict('Identyfikator żądania został już wykorzystany.')
+            if (existing.cargo,existing.price)!=(cargo,price) or not set(excluded)<=set(existing.excluded or []):raise FinanceConflict('Identyfikator żądania został już wykorzystany.')
             return existing.id
+        # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0033 e.i): państwa objęte sankcjami na towar z oferty — wykluczone bez możliwości odznaczenia
+        from game.sanctions import exclusions_for
+        excluded=sorted(set(excluded)|exclusions_for(session,country_id,cargo))
         if len(list(session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID.in_(excluded)))))!=len(excluded):raise FinanceError('Nieprawidłowe wykluczone państwo.')
         from game.warehouse import warehouse_city
         origin=warehouse_city(session,country_id)
@@ -310,6 +313,8 @@ def buy_offer(user_id,data):
         expires=offer_expires_at(preview)
         if preview.status=='open' and expires is not None and expires<=game_now():raise FinanceError('Oferta wygasła po 14 dniach Entendy i nie jest już dostępna.')
         if preview.status!='open' or buyer_id in preview.excluded or preview.panstwo_id==buyer_id:raise FinanceError('Oferta nie jest dostępna dla tego państwa.')
+        from game.sanctions import blocking   # 3 Dec 2026 (WYM0033): sankcje gospodarcze — sprzedaż i zakup wybranych towarów
+        if blocking(session,preview.panstwo_id,buyer_id,preview.cargo):raise FinanceError('Oferta nie jest dostępna — sankcje gospodarcze obejmują ten towar.')
         if not isinstance(choice,str) or not choice or len(choice)>200:raise FinanceError('Wybierz sposób dostawy.')
         options=trade_routes.delivery_options(session,preview,buyer_id)
         if not options:raise FinanceError('Brak dostępnej drogi dostawy z magazynu sprzedającego do Twojego magazynu (kolej, port lub lotnisko).')

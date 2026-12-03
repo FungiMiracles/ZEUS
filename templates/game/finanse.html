@@ -128,10 +128,10 @@
 {% block extra_js %}
 <script>document.addEventListener('DOMContentLoaded',()=>{for(const el of document.querySelectorAll('[data-city-upkeep]'))if(window.GameMoney)el.textContent=window.GameMoney.format(el.dataset.cityUpkeep,false);});</script>
 <script src="{{ url_for('static',filename='js/game_loans.js',v='20261121-loans-1') }}" defer></script>
-<script src="{{ url_for('static',filename='js/game_imf.js',v='20261118-imf-2') }}" defer></script>
+<script src="{{ url_for('static',filename='js/game_imf.js',v='20261203-geo-1') }}" defer></script>
 <script src="{{ url_for(
     'static',
     filename='js/game_finanse.js', benefit_version='20261116-period',
-    v='20261125-budget-2'
+    v='20261203-geo-1'
 ) }}" defer></script>
 {% endblock %}

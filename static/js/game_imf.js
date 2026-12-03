@@ -32,7 +32,7 @@ function poolChart(container,state){container.replaceChildren();const pool=cents
   for(const [label,value,color] of [['Pula na rok '+state.year,pool,null],['Pozostało w funduszu',left,'#7fae6b'],['Pożyczono państwom',lent,'#1E3A5F']]){const li=make('li'),dot=make('span',null,'finance-budget-dot');if(color)dot.style.backgroundColor=color;else dot.style.visibility='hidden';const name=make('span',label,'finance-pie-name'),val=make('span',`${money((value/100n).toString())}`+(color?` · ${percent(value,pool)}%`:''),'finance-pie-value');li.append(dot,name,val);legend.append(li);}
   wrapper.append(pie,legend);container.append(wrapper);}
 function renderScreen(root,state){
-  root.querySelector('#imf-year').textContent=state.year;root.querySelectorAll('[data-imf-year]').forEach(el=>{el.textContent=state.year;});
+  root.querySelector('#imf-year').textContent=state.year;root.querySelectorAll('[data-imf-year]').forEach(el=>{el.textContent=state.year;});root.querySelectorAll('[data-imf-share]').forEach(el=>{el.textContent=(state.rules&&state.rules.countryShare)||'10';});
   poolChart(root.querySelector('#imf-pool-chart'),state);
   root.querySelectorAll('[data-imf]').forEach(el=>{el.textContent=money(state.credit[el.dataset.imf]??'0');});
   const form=root.querySelector('#imf-request-form');form.querySelector('button').disabled=!state.credit.hasBudget||cents(state.credit.maxLoan)<100000000000n;

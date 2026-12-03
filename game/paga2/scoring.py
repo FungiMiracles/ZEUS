@@ -92,6 +92,21 @@ def relationship_term(option,ctx):
     return sum(parts.values()),parts
 
 
+def status_term(option,ctx):
+    """3 Dec 2026 (ZEUS-GAME-0004): status geopolityczny (dążenie do awansu, rywalizacja, status przeciwnika) i konsekwencje
+    częstego sabotażu (wojna) — game.paga2.geostatus, game.paga2.sabotage. Błąd danych nie blokuje decyzji."""
+    try:
+        from game.paga2 import geostatus,sabotage
+        value,parts=geostatus.term(option,ctx)
+        war=sabotage.war_pressure(ctx,option)
+        if war:parts={**parts,'odpowiedź_na_sabotaż':war};value+=war
+        return round(value,3),parts
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('PAGA2: składnik statusu geopolitycznego')
+        return 0.0,{}
+
+
 def score(option,ctx):
     t=ctx.traits;situation=ctx.situation;weights=priority_weights(ctx.priorities)
     if option.passive:
@@ -113,9 +128,11 @@ def score(option,ctx):
     risk=-round(option.risk*20*(100-t.get('loss_tolerance',50))/100,3)
     rng=Random(int(sha256(f'{ctx.request_key}:{option.key}'.encode()).hexdigest()[:16],16))
     unpredictability=round(rng.uniform(-4,4)*(100-t.get('predictability',50))/100,3)
-    total=BASE+sum(priorities.values())+traits_total+categories+relation+prudence+risk+option.base+unpredictability
+    geo,geo_parts=status_term(option,ctx)
+    total=BASE+sum(priorities.values())+traits_total+categories+relation+prudence+risk+option.base+unpredictability+geo
     option.score=round(total,3)
     option.factors={'priorytety':priorities,'cechy':round(traits_total,3),'charakter':round(categories,3),'powiązania':relation_parts,
+                    **({'status_geopolityczny':geo_parts} if geo_parts else {}),
                     'rozwaga_finansowa':prudence,'ryzyko':risk,'sytuacja_adaptera':round(option.base,3),'nieprzewidywalność':unpredictability,
                     'poziom_zagrożenia':situation.get('level')}
     return option

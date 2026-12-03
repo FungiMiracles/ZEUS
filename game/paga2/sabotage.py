@@ -9,7 +9,11 @@ obcego agenta — zdarzenie HYBRID_DETECTED w dzienniku autonomii (game.autonomy
   relation_pressure(), relation_steps(),
 - przy wysokim rewanżyzmie odpowiada podobnym aktem sabotażu, biorąc pod uwagę budżet służb, dostępnych agentów
   i siłę zbrojną sprawcy — retaliation_terms(),
-- może opublikować wpis na forum o próbie sabotażu (game.paga2.communication).
+- może opublikować wpis na forum o próbie sabotażu (game.paga2.communication),
+- 3 Dec 2026 (ZEUS-GAME-0004 / WYM0036 f): wobec państwa, które często sabotuje, zależnie od cech „militaryzm”,
+  „rewanżyzm”, „ekspansjonizm”, „prowokacyjność” i „dywersyjność”: blokuje mu swoje oferty handlowe (offer_blocked),
+  nakłada sankcje, jeśli samo jest hegemonem lub potęgą kontynentalną (sanction_candidates), i rozważa wojnę
+  (war_pressure — premia dla planu wojny / wypowiedzenia wojny).
 """
 from datetime import timedelta,datetime
 
@@ -79,8 +83,8 @@ def retaliations_since(ctx,other,since):
     from sqlalchemy.orm import Session
     from extensions import db
     from game.intelligence_models import IntelligenceMission
-    from game.intelligence_service import HYBRID
-    query=select(func.count(IntelligenceMission.id)).where(IntelligenceMission.panstwo_id==ctx.country_id,IntelligenceMission.target_country_id==other,IntelligenceMission.kind.in_(HYBRID))
+    from game.intelligence_service import HOSTILE
+    query=select(func.count(IntelligenceMission.id)).where(IntelligenceMission.panstwo_id==ctx.country_id,IntelligenceMission.target_country_id==other,IntelligenceMission.kind.in_(HOSTILE))
     if since is not None:query=query.where(IntelligenceMission.starts_at>=since)
     with Session(db.engine) as session:return session.scalar(query) or 0
 
@@ -107,3 +111,33 @@ def retaliation_terms(ctx,other,agent_level):
     if (ctx.relationships.get(other) or {}).get('status')=='historical_ally':base-=4.0
     notes.insert(0,f'Odwet za {item["count"]} wykrytą(e) próbę(y) sabotażu ze strony państwa {other} (ostatnia: {item["last_kind"] or "nieznany rodzaj"}); szansa agenta {chance}%.')
     return base,notes
+
+
+CONSEQUENCE_TRAITS=('militarism','revenge','expansionism','provocation','subversion')
+
+
+def harshness(ctx):
+    """0..1 — skłonność do ostrych konsekwencji (średnia cech WYM0036 f)."""
+    return sum(ctx.traits.get(key,50) for key in CONSEQUENCE_TRAITS)/(100*len(CONSEQUENCE_TRAITS))
+
+
+def offer_blocked(ctx):
+    """Sprawcy, przed którymi ukrywamy oferty handlowe: ≥ 2 wykryte próby przy surowym charakterze albo ≥ 3 próby."""
+    level=harshness(ctx)
+    return {other for other,item in record(ctx).items() if item['count']>=3 or (item['count']>=2 and level>=.5) or (item['count']>=1 and level>=.75)}
+
+
+def sanction_candidates(ctx):
+    """[(sprawca, liczba prób)] — kandydaci do sankcji (wymaga statusu hegemona / potęgi kontynentalnej, sprawdzane przy opcji)."""
+    level=harshness(ctx)
+    return [(other,item['count']) for other,item in record(ctx).items() if item['count']>=2 and level>=.45]
+
+
+def war_pressure(ctx,option):
+    """Premia (pkt) dla planu wojny / wypowiedzenia wojny częstemu sprawcy: ≥ 3 próby, militaryzm i rewanżyzm ≥ 60."""
+    if option.action not in ('WAR','WAR_PLAN_START') or option.target is None:return 0.0
+    item=record(ctx).get(option.target)
+    if not item or item['count']<3:return 0.0
+    t=ctx.traits
+    if t.get('militarism',50)<60 or t.get('revenge',50)<60:return 0.0
+    return round(min(10.0,(2.0+1.5*min(4,item['count']-2))*(.5+harshness(ctx))),3)

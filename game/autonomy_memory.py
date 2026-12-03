@@ -29,7 +29,7 @@ def ingest_sources(session,control,now):
     from models import AudytStosunki,DictStosunkiRelacja,DictStosunkiStan
     from game.military_models import MilitaryFlight
     from game.intelligence_models import IntelligenceMission
-    from game.intelligence_service import HYBRID
+    from game.intelligence_service import HOSTILE as HYBRID   # 3 Dec 2026: także sabotaż obiektu (WYM0036)
     names=dict(session.execute(select(DictStosunkiRelacja.relacja_id,DictStosunkiRelacja.relacja_nazwa)).all())
     states=dict(session.execute(select(DictStosunkiStan.stan_id,DictStosunkiStan.stan_nazwa)).all())
     def context(source,id):

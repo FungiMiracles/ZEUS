@@ -134,6 +134,48 @@ def options_for(ctx,data):
                                       traits={'subversion':1.0,'secrecy':.4,'agreeableness':-.6,'provocation':.4},categories={'terrorist':1.0,'imperialist':.3},base=-4.0,
                                       payload={'action':'mission','kind':kind,'agent_id':agent['id'],'region_id':regions[0],'group':'intel:mission'}))
                 break
+    options+=sabotage_options(ctx,agent,revenge,enemies,done)
+    return options
+
+
+def sabotage_targets(ctx,other):
+    """Obiekty państwa `other`, które PAGA2 zna i może sabotować (najwyżej jeden); [] gdy dane niedostępne."""
+    from game import sabotage_service
+    try:
+        with Session(db.engine) as session:
+            return sabotage_service.country_targets(session,ctx.country_id,other,ctx.now,limit=1)
+    except RuntimeError:   # poza kontekstem aplikacji (testy jednostkowe adaptera)
+        return []
+
+
+def sabotage_options(ctx,agent,revenge,enemies,done):
+    """3 Dec 2026 (ZEUS-GAME-0004 / WYM0036): sabotaż obiektu (baza, elektrownia, fabryka, kopalnia) — odwet za wykryty sabotaż,
+    deklasacja innego hegemona, ograniczanie obcych wpływów na kontynencie potęgi kontynentalnej, wróg w czasie wojny."""
+    from game import sabotage_service
+    from game.paga2 import geostatus
+    t=ctx.traits;reasons={}
+    for other,item in revenge:reasons.setdefault(other,(7.0,f'odwet za {item["count"]} wykrytą(e) próbę(y) sabotażu'))
+    own=geostatus.status(ctx,ctx.country_id)
+    data=geostatus._session_data(ctx)
+    if own=='hegemon':
+        for other,code in data['status'].items():
+            if code=='hegemon' and other!=ctx.country_id:reasons.setdefault(other,(1.0,'deklasacja innego hegemona'))
+    elif own=='continental':
+        for other in data['influence']:reasons.setdefault(other,(0.0,'ograniczanie obcych wpływów na kontynencie'))
+    if t.get('subversion',50)>=50 or t.get('militarism',50)>=60:
+        for other in enemies:reasons.setdefault(other,(-2.0,'osłabienie wroga'))
+    options=[];cost=float(sabotage_service.cost(agent['level']))
+    for other,(base,why) in list(reasons.items())[:3]:
+        if (other,'sabotage') in done or other in ctx.situation.get('allies',[]):continue
+        found=sabotage_targets(ctx,other)
+        if not found:continue
+        obj=found[0]
+        options.append(Option(key=f'intel:sabotage:{other}',domain='intelligence',action='SABOTAGE_'+obj['kind'],
+                              label=f'Sabotaż obiektu w państwie {other}: {obj["name"]} ({why})',target=other,stance='hostile',cost=cost,sector='security_services',
+                              effects={'intelligence':.4,'conquest':.4,'offensive_army':.3},traits={'subversion':1.0,'revenge':.5,'militarism':.3,'agreeableness':-.6,'secrecy':.3},
+                              categories={'terrorist':.6,'hegemonic':.4,'imperialist':.3},base=base-2.0,
+                              notes=[f'Agent poziomu {agent["level"]}: szansa {sabotage_service.chance(agent["level"])}% (przed kontrwywiadem), uszkodzenie do {sabotage_service.max_damage(agent["level"])}%.'],
+                              payload={'action':'sabotage','agent_id':agent['id'],'target_kind':obj['kind'],'target_id':obj['id'],'region_id':obj['region_id'],'group':'intel:mission'}))
     return options
 
 

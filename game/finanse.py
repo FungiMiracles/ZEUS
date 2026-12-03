@@ -251,6 +251,7 @@ def _approved_details(database_session, budget_id, country_id):
         "military_upkeep_details": getattr(budget, "military_upkeep_details", None),
         "rail_income": getattr(budget, "rail_income", 0) or 0,
         "air_income": getattr(budget, "air_income", 0) or 0,
+        "status_income": getattr(budget, "status_income", 0) or 0,
         "expenditure_total": budget.expenditure_total,
         "closing_reserve": budget.closing_reserve,
         "shares": normalize((row.category_code,row.share_percent) for row in allocations),

@@ -38,7 +38,7 @@ class IntelligenceMission(db.Model):
     report=db.Column(db.JSON)
     notification_id=db.Column(db.Integer,db.ForeignKey('game_notifications.id'),unique=True)
     __table_args__=(db.CheckConstraint("(kind = 'warehouses' AND region_id IS NULL) OR (kind <> 'warehouses' AND region_id IS NOT NULL)",name='ck_intelligence_mission_scope'),db.CheckConstraint('ends_at > starts_at',name='ck_intelligence_mission_time'),
-        db.CheckConstraint("kind IN ('bases','defenses','nuclear','resources','infrastructure','silos','mines','cyber_energy','cyber_rail','cyber_port','arson','rail_explosive','power','warehouses')",name='ck_intelligence_mission_kind'),
+        db.CheckConstraint("kind IN ('bases','defenses','nuclear','resources','infrastructure','silos','mines','cyber_energy','cyber_rail','cyber_port','arson','rail_explosive','power','warehouses','sabotage')",name='ck_intelligence_mission_kind'),
         db.Index('ix_intelligence_mission_due','completed_at','ends_at'),{'mysql_engine':'InnoDB'})
 
 

@@ -3,7 +3,7 @@ import hmac
 import secrets
 from game.governance import army_for_country, controller_id, controlled_ids
 from game.governance import controlled_ids, controller_id
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
+from flask import current_app,Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
 from sqlalchemy import select,or_,and_
 from sqlalchemy.orm import lazyload
 from extensions import db
@@ -88,6 +88,9 @@ def render_military(mode):
             'allyRegions':ally_regions(db.session,country.PANSTWO_ID) if mode=='defense' else {},
             'diplomacyActionUrl':url_for('game_diplomacy.create_action'),
             'visiblePower':visible_power(country.PANSTWO_ID,mode=='war'),
+            # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0036): sabotaż obiektu przez agenta wywiadu
+            'sabotage':{'targetsUrl':url_for('game_intelligence.sabotage_targets'),'changeUrl':url_for('game_intelligence.change'),
+                        'icon':url_for('static',filename='icons/SABOTAŻ.svg')} if mode=='war' and 'game_intelligence' in current_app.blueprints else None,
             # 20 Nov 2026: porty lotnicze — własne; w panelu wojennym także wszystkie lotniska przeciwników (bez wywiadu)
             'visibleAirports':visible_airports(country.PANSTWO_ID,mode=='war'),'airportIcon':url_for('static',filename='icons/SAMOLOT.svg'),
             'craneIcon':url_for('static',filename='icons/PRACE BUDOWLANE.svg'),

@@ -314,13 +314,15 @@ def relation_factor(relation):
     return (index-5)/5
 
 
-def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=False):
+def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=False,status_factor=1.0):
     """Decyzja o wniosku: (przyjąć?, część rezerwy, którą państwo gotowe jest pożyczyć, uzasadnienie).
 
     Część rezerwy = 25% + 35% × relacja + 25% × solidarność − 25% × konserwatyzm (cechy 0–100 względem 50), w granicach 0–75%.
-    Wniosek jest przyjmowany, gdy kwota mieści się w tej części rezerwy, a relacja jest co najmniej chłodna i nie trwa wojna."""
+    Wniosek jest przyjmowany, gdy kwota mieści się w tej części rezerwy, a relacja jest co najmniej chłodna i nie trwa wojna.
+    3 Dec 2026: status_factor — mnożnik za status geopolityczny wnioskującego (game.paga2.geostatus.PRIVILEGES), do 90% rezerwy."""
     rel=relation_factor(relation);sol=(float(solidarity)-50)/50;cons=(float(fiscal_conservatism)-50)/50
     share=clip(.25+.35*rel+.25*sol-.25*cons,0.0,.75)
+    if status_factor!=1.0:share=clip(share*status_factor,0.0,.9)
     limit=max(0.0,float(reserve))*share
     from services.natural_resources import normalized
     name=normalized(relation or 'neutralne')
@@ -330,7 +332,7 @@ def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=
             else f'kwota {float(amount)/1e9:.2f} MLD mieści się w limicie {limit/1e9:.2f} MLD' if accept
             else f'kwota {float(amount)/1e9:.2f} MLD przekracza limit {limit/1e9:.2f} MLD')
     note=(f'Relacja: {relation} ({rel:+.1f}), rezerwa: {float(reserve)/1e9:.2f} MLD, konserwatyzm fiskalny: {float(fiscal_conservatism):.0f}, '
-          f'solidarność: {float(solidarity):.0f} → gotowość pożyczenia {share*100:.0f}% rezerwy; {reason}.')
+          f'solidarność: {float(solidarity):.0f}'+(f', status geopolityczny ×{status_factor:.2f}' if status_factor!=1.0 else '')+f' → gotowość pożyczenia {share*100:.0f}% rezerwy; {reason}.')
     return accept,round(share,3),note
 
 
@@ -343,7 +345,11 @@ def loan_decision_options(ctx):
         if loan.get('ownRequest') or loan.get('status')!='pending':continue
         other=loan.get('borrowerId');amount=float(loan.get('amount') or 0)
         relation=(relations.get(other) or {}).get('relation_label') or 'neutralne'
-        accept,share,note=loan_decision(amount,reserve,relation,t.get('fiscal_conservatism',50),t.get('solidarity',50),at_war=other in wars)
+        try:   # 3 Dec 2026 (ZEUS-GAME-0004): państwom o wyższym statusie geopolitycznym pożycza się chętniej
+            from game.paga2 import geostatus
+            status_factor=geostatus.privilege(ctx,other,'loan')
+        except Exception:status_factor=1.0
+        accept,share,note=loan_decision(amount,reserve,relation,t.get('fiscal_conservatism',50),t.get('solidarity',50),at_war=other in wars,status_factor=status_factor)
         if accept:reserve-=amount   # kolejne wnioski w tym przebiegu liczone od pomniejszonej rezerwy
         options.append(Option(key=f'loan:{"accept" if accept else "reject"}:{loan["id"]}',domain='finance',action='LOAN_ACCEPT' if accept else 'LOAN_REJECT',
                               label=f'{"Udzielenie" if accept else "Odmowa udzielenia"} pożyczki #{loan["id"]} ({amount/1e9:.2f} MLD) dla {loan.get("borrower")}',

@@ -185,6 +185,8 @@ class StateBudget(db.Model):
     rail_income = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
     # 20 Nov 2026: dochody z połączeń lotniczych (game.airports) — doliczane do środków budżetu.
     air_income = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
+    # 3 Dec 2026 (ZEUS-GAME-0004): premia za status geopolityczny (game.geopolitics) — % dochodów okresu po wszystkich innych dochodach.
+    status_income = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
     # 23 Nov 2026: utrzymanie wojska pobierane przed podziałem (game.military_upkeep); NULL — budżet sprzed tej zasady
     # (utrzymanie naliczane w trakcie okresu z budżetu sił zbrojnych).
     military_upkeep = db.Column(db.Numeric(30, 2), nullable=True)
@@ -280,13 +282,14 @@ class StateBudget(db.Model):
             AND imf_collection >= 0
             AND rail_income >= 0
             AND air_income >= 0
+            AND status_income >= 0
             AND (military_upkeep IS NULL OR military_upkeep >= 0)
             """,
             name="ck_gsb_amounts",
         ),
         CheckConstraint(
             """
-            budget_total = opening_reserve + tax_total + rail_income + air_income - imf_collection - COALESCE(military_upkeep, 0)
+            budget_total = opening_reserve + tax_total + rail_income + air_income + status_income - imf_collection - COALESCE(military_upkeep, 0)
             AND budget_total = expenditure_total + closing_reserve
             """,
             name="ck_gsb_balance",
@@ -637,7 +640,7 @@ class StateFinancialTransaction(db.Model):
         CheckConstraint(
             """
             (
-                operation_type IN ('TAX_PIT', 'TAX_CIT', 'TAX_GENERAL', 'RAIL_INCOME', 'AIR_INCOME')
+                operation_type IN ('TAX_PIT', 'TAX_CIT', 'TAX_GENERAL', 'RAIL_INCOME', 'AIR_INCOME', 'STATUS_INCOME')
                 AND direction = 'CREDIT'
                 AND category_code IS NULL
             )
