@@ -115,6 +115,16 @@ def trade_bonus(ctx):
     return (ctx.traits.get('trade_propensity', 50) - 50) / 25
 
 
+ISOLATION_PAYBACK = 2.0   # 4 Dec 2026: państwo bez drogi dostawy akceptuje dwa razy dłuższy zwrot inwestycji w transport
+ISOLATION_BASE = 2.5      # … i podnosi ocenę takich inwestycji
+
+
+def cut_off(ctx):
+    """4 Dec 2026: państwo nie ma żadnej drogi dostawy towaru (game.paga2.trade.isolated) — handel zablokowany."""
+    from game.paga2.trade import isolated
+    return bool(isolated(ctx))
+
+
 def _distance_to_path(point, path):
     best = float('inf')
     for a, b in zip(path, path[1:]):
@@ -185,6 +195,9 @@ def build_options(ctx, screen):
     conservatism = ctx.traits.get('fiscal_conservatism', 50)
     trade = trade_factor(ctx)
     limit = MAX_PAYBACK_CYCLES * (1.5 - conservatism / 100) * trade   # 50/50 → 12 cykli; skłonność do handlu 90 → ×1,32 (game.paga2.rail.trade_factor)
+    isolated = cut_off(ctx)
+    if isolated:
+        limit *= ISOLATION_PAYBACK
     available = ctx.available('infrastructure')
     options = []
     core = main_network(_edges(screen), {c['id']: int(c.get('population') or 0) for c in screen.get('cities') or [] if c.get('own')})[0]
@@ -212,9 +225,10 @@ def build_options(ctx, screen):
                               label=f'Linia kolejowa {city["name"]} – {target["name"]} ({float(quote["distanceKm"]):.0f} km)',
                               effects={'infrastructure': .9, 'financial_stability': .5, 'trade': .3},
                               traits={'industrialism': .4, 'fiscal_conservatism': -.2, 'ambition': .2, 'trade_propensity': .6},
-                              cost=cost, sector='infrastructure', base=3.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx),
+                              cost=cost, sector='infrastructure', base=3.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx) + (ISOLATION_BASE if isolated else 0),
                               notes=[f'Koszt {cost/1e9:.2f} MLD ROI, dochody z kolei +{income/1e9:.2f} MLD na cykl, zwrot po {payback:.1f} cyklu(ach).',
-                                     f'Skłonność do handlu {ctx.traits.get("trade_propensity", 50)}: limit zwrotu ×{trade:.2f}.'],
+                                     f'Skłonność do handlu {ctx.traits.get("trade_propensity", 50)}: limit zwrotu ×{trade:.2f}.']
+                                    + (['Państwo nie ma drogi dostawy towaru — rozwój kolei ma pierwszeństwo.'] if isolated else []),
                               payload={'city_a': city['id'], 'city_b': target['id'], 'expected_cost': quote['cost'], 'group': 'rail:build',
                                        'fast_payback': payback <= FAST_PAYBACK_CYCLES}))
     return options
@@ -233,7 +247,8 @@ def international_options(ctx, screen):
     if any(l.get('own') and l.get('partnerId') and l.get('status') == 'PENDING' for l in lines):
         return []
     bonus = float(screen.get('bonus') or 0)
-    if bonus <= 0:
+    isolated = cut_off(ctx)   # 4 Dec 2026: bez drogi dostawy linia do sąsiada otwiera handel — także bez własnej sieci
+    if bonus <= 0 and not isolated:
         return []                     # bez własnej sieci premia za połączenie nic nie daje
     partners = set(screen.get('networkPartners') or [])
     base_income = bonus / (1 + float(PARTNER_BONUS) * len(partners))
@@ -245,6 +260,8 @@ def international_options(ctx, screen):
     cities = screen.get('cities') or []
     core = set(screen.get('networkCities') or [])
     ours = [c for c in cities if c.get('own') and c['id'] in core]
+    if isolated and not ours:
+        ours = [c for c in cities if c.get('own')]
     pairs = []
     # 29 Nov 2026: tylko sąsiedzi, którzy mogą przyjąć współfinansowanie (gracz albo PAGA) — gra odrzuca wnioski do pozostałych
     able = screen.get('cofinanceNeighbors')
@@ -271,7 +288,7 @@ def international_options(ctx, screen):
             continue
         cost = float(((quote.get('shares') or {}).get(str(ctx.country_id)) or {}).get('cost') or quote['cost'])
         payback = cost / gain if gain else float('inf')
-        if payback > limit or cost > available * .6:
+        if (payback > limit and not isolated) or cost > available * .6:
             continue
         # 30 Nov 2026 (WYM0008): zużycie energii własnego odcinka linii — najpierw energetyka
         own_km = float(((quote.get('shares') or {}).get(str(ctx.country_id)) or {}).get('distanceKm') or quote['distanceKm'])
@@ -285,9 +302,10 @@ def international_options(ctx, screen):
                               effects={'infrastructure': .8, 'trade': .7, 'alliances': .3, 'financial_stability': .3},
                               traits={'trade_propensity': .8, 'solidarity': .3, 'isolationism': -.6, 'industrialism': .3},
                               cost=cost, sector='infrastructure', stance='friendly',
-                              base=2.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx),
+                              base=2.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx) + (ISOLATION_BASE + 1.0 if isolated else 0),
                               notes=[f'Nasz udział {cost/1e9:.2f} MLD ROI; połączenie z siecią sąsiada: +{gain/1e9:.2f} MLD dochodów z kolei na cykl '
-                                     f'(+{int(PARTNER_BONUS*100)}%), zwrot po {payback:.1f} cyklu(ach). Relacja: {relation}. Budowa po akceptacji sąsiada.'],
+                                     f'(+{int(PARTNER_BONUS*100)}%), zwrot po {payback:.1f} cyklu(ach). Relacja: {relation}. Budowa po akceptacji sąsiada.']
+                                    + (['Państwo nie ma drogi dostawy towaru — linia do sąsiada otworzy handel koleją.'] if isolated else []),
                               payload={'city_a': city['id'], 'city_b': target['id'], 'expected_cost': quote['cost'], 'group': 'rail:international',
                                        'fast_payback': payback <= FAST_PAYBACK_CYCLES}))
     return options

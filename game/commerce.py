@@ -66,6 +66,12 @@ def mining_state(country_id):
             'budgetTotal':str(total),'budgetAvailable':str(available),'gameNow':game_now().isoformat()+'Z','timeMultiplier':get_time_multiplier()}
 
 
+def _trade_problem(country_id):
+    """4 Dec 2026: powód, dla którego państwo nie może wystawiać ofert ani zgłaszać zapotrzebowań (brak drogi dostawy)."""
+    from game.trade_routes import trade_route_problem
+    return trade_route_problem(db.session,country_id)
+
+
 def trade_state(country_id):
     all_ports=ports(db.session);own=any(controller_id(db.session,port.panstwo_id)==country_id for port in all_ports)
     from game.trade_service import departure_countries
@@ -120,7 +126,7 @@ def trade_state(country_id):
     flag=lambda id:url_for('static',filename='flags/'+names.get(id,'').replace(' ','_')+'.jpg')
     demands=trade_demands.state(db.session,country_id,names,flag)
     return {'warehouse':trade_warehouse(db.session,country_id),'alliedCountryIds':allied_country_ids(db.session,country_id),'reserve':str(account.reserve_balance if account else 0),'offers':offers,'shipments':shipments,
-        'demands':demands,'acquirable':missing,'hegemon':is_hegemon(db.session,country_id),'demandLifetimeDays':trade_demands.DEMAND_LIFETIME_DAYS,
+        'demands':demands,'acquirable':missing,'tradeProblem':_trade_problem(country_id),'hegemon':is_hegemon(db.session,country_id),'demandLifetimeDays':trade_demands.DEMAND_LIFETIME_DAYS,
         'ports':{str(city.miasto_id):{'name':city.miasto_nazwa,'countryId':controller_id(db.session,city.panstwo_id),'country':names.get(city.panstwo_id,''),'position':city_point(city.miasto_id),
             'rate':str(tariffs.get(controller_id(db.session,city.panstwo_id),0)),'allowed':(controller_id(db.session,city.panstwo_id)==country_id) if senders is None else (controller_id(db.session,city.panstwo_id) in senders and port_allows(db.session,city.panstwo_id,country_id)),   # 18 Nov 2026: odbiór też tylko przez port najbliższego sąsiada
             'blocked':not port_allows(db.session,city.panstwo_id,country_id),

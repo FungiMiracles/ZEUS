@@ -343,6 +343,91 @@ def delivery_options(session, offer, buyer, now=None):
     return kept
 
 
+# ---------------- dostępność handlu (4 Dec 2026) ----------------
+NO_TRADE_ROUTE = ('Państwo nie ma jak wysłać ani odebrać towaru: brak połączenia kolejowego z innym państwem, dostępnego portu '
+                  'i czynnego lotniska osiągalnych z magazynu. Przenieś magazyn do miasta portowego, zbuduj kolej (do sąsiada lub portu) '
+                  'albo lotnisko.')
+
+
+def _reachable(net, origin, banned=frozenset()):
+    """Miasta osiągalne koleją z `origin` (z nim samym); miasta państw `banned` są pomijane."""
+    seen, stack = {origin}, [origin]
+    while stack:
+        city = stack.pop()
+        for other, _, _ in net.edges.get(city, ()):
+            if other not in seen and net.owner.get(other) not in banned:
+                seen.add(other)
+                stack.append(other)
+    return seen
+
+
+def trade_route_problem(session, country_id, now=None, net=None, origin=None):
+    """4 Dec 2026: None — państwo ma czym wysłać lub odebrać towar (kolej z magazynu do miasta innego państwa, port dostępny
+    z magazynu, czynne lotnisko osiągalne z magazynu przy innym czynnym lotnisku na świecie); inaczej powód braku handlu.
+    `origin` — sprawdzenie dla innego miasta magazynu (PAGA2 szuka miasta, z którego handel jest możliwy)."""
+    from game.warehouse import warehouse_city
+    from game.airports import active_airports
+    country = controller_id(session, country_id)
+    origin = origin or warehouse_city(session, country)
+    if origin is None:
+        return 'Państwo nie ma na mapie miasta, w którym mógłby znajdować się magazyn.'
+    net = net or RailNetwork(session, now)
+    reach = _reachable(net, origin)
+    if any(net.owner.get(city) not in (country, None) for city in reach):
+        return None
+    if any(port.miasto_id in reach and _point(port.miasto_id) is not None for port in allowed_ports(session, country)):
+        return None
+    airports = active_airports(session, now)
+    owners = {a.id: controller_id(session, a.panstwo_id) for a in airports}
+    if any(owners[a.id] == country and a.miasto_id in reach for a in airports) and any(owners[a.id] != country for a in airports):
+        return None
+    return NO_TRADE_ROUTE
+
+
+def can_deliver(session, seller, buyer, cargo=None, now=None, net=None):
+    """4 Dec 2026: czy istnieje droga dostawy z magazynu `seller` do magazynu `buyer` — te same warunki co
+    delivery_options (kolej, port wysyłki i odbioru, lotniska), bez wyliczania tras morskich i kosztów."""
+    from game.warehouse import warehouse_city
+    from game.trade_service import ports
+    seller, buyer = controller_id(session, seller), controller_id(session, buyer)
+    origin, destination = warehouse_city(session, seller), warehouse_city(session, buyer)
+    if origin is None or destination is None or seller == buyer:
+        return False
+    banned = frozenset(_war_banned(session, seller, buyer))
+    net = net or RailNetwork(session, now)
+    if origin != destination and net.shortest(origin, destination, banned) is not None:
+        return True
+    from game.infrastructure_effects import port_export_limit
+    from models import Region
+    cargo = cargo or {}
+    all_ports = ports(session)
+    departures = []
+    for port in allowed_ports(session, seller, all_ports):
+        region = session.get(Region, port.region_id)
+        limit, only = port_export_limit(region.region_stan_infra_portowej if region is not None else 0)
+        if only is not None and set(cargo) - {only}:
+            continue
+        if limit is not None and sum(cargo.values()) > limit:
+            continue
+        leg = net.shortest(origin, port.miasto_id, banned)
+        if leg is not None and _point(port.miasto_id) is not None:
+            departures.append((leg[0], port.miasto_id))
+    if departures:
+        departure = min(departures)[1]
+        for port in allowed_ports(session, buyer, all_ports):
+            if port.miasto_id != departure and _point(port.miasto_id) is not None and net.shortest(port.miasto_id, destination, banned) is not None:
+                return True
+    from game.airports import own_operational, suspended_pairs
+    starts = [a for a in own_operational(session, seller, now) if net.shortest(origin, a.miasto_id, banned) is not None]
+    if starts:
+        blocked = suspended_pairs(session)
+        for target in own_operational(session, buyer, now):
+            if net.shortest(target.miasto_id, destination, banned) is not None and \
+                    any(frozenset((a.id, target.id)) not in blocked and a.id != target.id for a in starts):
+                return True
+    return False
+
+
 def schedule(legs, start):
     """Czasy odcinków: kolej 120 km/h, statek 100 km/h, samolot 1000 km/h (czas gry)."""
     from datetime import timedelta

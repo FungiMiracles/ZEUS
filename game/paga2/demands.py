@@ -196,5 +196,6 @@ def propose(ctx, screen, factors):
     if 'demands' not in screen:
         return []
     need, planned = needs(ctx)
-    return (decision_options(ctx, screen, factors, need, planned) + demand_options(ctx, screen, factors, need, planned)
-            + respond_options(ctx, screen, factors, need, planned))
+    # 4 Dec 2026: państwo bez drogi dostawy nie zgłasza zapotrzebowań (gra i tak je odrzuci — game.trade_routes.trade_route_problem)
+    own = [] if screen.get('tradeProblem') else demand_options(ctx, screen, factors, need, planned)
+    return decision_options(ctx, screen, factors, need, planned) + own + respond_options(ctx, screen, factors, need, planned)

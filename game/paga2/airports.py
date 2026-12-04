@@ -16,7 +16,7 @@ from uuid import uuid5, NAMESPACE_URL
 from game.paga2.engine import Adapter, register
 from game.paga2.scoring import Option
 from game.paga2.finance import result
-from game.paga2.rail import trade_factor, trade_bonus, FAST_PAYBACK_CYCLES   # 22 Nov 2026: skłonność do handlu jak przy kolei
+from game.paga2.rail import trade_factor, trade_bonus, FAST_PAYBACK_CYCLES, cut_off, ISOLATION_PAYBACK, ISOLATION_BASE   # 22 Nov 2026: skłonność do handlu jak przy kolei
 
 PATH = '/game/lotniska/zmien'
 MAX_AIRPORTS = 3
@@ -54,8 +54,11 @@ def build_options(ctx, screen):
     conservatism = ctx.traits.get('fiscal_conservatism', 50)
     trade = trade_factor(ctx)
     limit = MAX_PAYBACK_CYCLES * (1.5 - conservatism / 100) * trade
+    isolated = cut_off(ctx)   # 4 Dec 2026: bez drogi dostawy lotnisko otwiera handel — dłuższy akceptowany zwrot i wyższa ocena
+    if isolated:
+        limit *= ISOLATION_PAYBACK
     if income <= 0:
-        if cost > available * FIRST_AIRPORT_SHARE * trade:
+        if cost > available * FIRST_AIRPORT_SHARE * trade * (ISOLATION_PAYBACK if isolated else 1):
             return []
         payback, note = None, 'Brak innych lotnisk na świecie — połączenia powstaną, gdy zbudują je inne państwa.'
     else:
@@ -68,7 +71,9 @@ def build_options(ctx, screen):
     ready, energy_options = energy_first(ctx, int(city.get('population') or 0) / ENERGY_RESIDENTS, f'port lotniczy w mieście {city["name"]}')
     if not ready:
         return energy_options
-    base = 3.0 + (max(0.0, (limit - payback) / limit) * 3 if payback is not None else 0.5) + trade_bonus(ctx)
+    base = 3.0 + (max(0.0, (limit - payback) / limit) * 3 if payback is not None else 0.5) + trade_bonus(ctx) + (ISOLATION_BASE if isolated else 0)
+    if isolated:
+        note += ' Państwo nie ma drogi dostawy towaru — lotnisko otworzy handel lotniczy.'
     return [Option(key=f'airport:build:{city["id"]}', domain='economy', action='AIRPORT_BUILD',
                    label=f'Port lotniczy w mieście {city["name"]}',
                    effects={'infrastructure': .9, 'financial_stability': .4, 'trade': .5},

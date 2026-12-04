@@ -36,13 +36,41 @@ def describe(city):
     return ', '.join(parts) or 'miasto bez portu, kolei i lotniska'
 
 
+def trade_cities(ctx, cities):
+    """4 Dec 2026: miasta, z których magazyn ma drogę dostawy (port, kolej do innego państwa lub portu, lotnisko) —
+    sprawdzane, gdy z obecnego magazynu handel jest niemożliwy (game.trade_routes.trade_route_problem)."""
+    try:
+        from sqlalchemy.orm import Session
+        from extensions import db
+        from game.trade_routes import trade_route_problem, RailNetwork
+        with Session(db.engine) as session:
+            net = RailNetwork(session, ctx.now)
+            found = {c['id'] for c in cities if trade_route_problem(session, ctx.country_id, ctx.now, net, origin=c['id']) is None}
+            session.rollback()
+        return found
+    except Exception:
+        return set()
+
+
 def options_for(ctx, screen):
     cities = screen.get('cities') or []
     if not cities:
         return []
     largest = max(int(c.get('population') or 0) for c in cities)
-    ranked = sorted(cities, key=lambda c: (-value(ctx, c, largest), -int(c.get('population') or 0), c['id']))
     current = screen.get('current')
+    from game.paga2.trade import isolated
+    if current is not None and isolated(ctx):
+        # 4 Dec 2026: z obecnego magazynu nie ma drogi dostawy — przeniesienie do najlepszego miasta, z którego handel jest
+        # możliwy, bez limitu RECONSIDER_DAYS (decyzja wymagana); bez takiego miasta pierwszeństwo ma transport (rail, airports)
+        open_cities = trade_cities(ctx, cities) - {current}
+        if open_cities:
+            best = max((c for c in cities if c['id'] in open_cities), key=lambda c: (value(ctx, c, largest), int(c.get('population') or 0), -c['id']))
+            return [Option(key=f'warehouse:{best["id"]}', domain='trade', action='WAREHOUSE_SET',
+                           label=f'Magazyn państwa w mieście {best["name"]} ({describe(best)})',
+                           effects={'trade': 1.0}, traits={'trade_propensity': .7}, base=6.0,
+                           notes=['Z obecnego magazynu nie ma drogi dostawy towaru (kolej, port, lotnisko) — przeniesienie otwiera handel.'],
+                           payload={'city_id': best['id'], 'group': 'warehouse', 'required': True})]
+    ranked = sorted(cities, key=lambda c: (-value(ctx, c, largest), -int(c.get('population') or 0), c['id']))
     if current is None:
         chosen, required = ranked[:CANDIDATES], True
     else:

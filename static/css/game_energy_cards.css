@@ -83,3 +83,18 @@ html body.game-app .rail-tooltip .rail-tip-stop{width:18px;height:18px;margin-ri
 
 /* 30 Nov 2026: dymek „Aby zbudować…, najpierw rozwiń technologię…” na zablokowanej karcie zawija tekst (karta ma nowrap) */
 html body.game-app #industry-build-cards .card-v2 .build-tooltip{white-space:normal;overflow-wrap:break-word;word-break:normal;box-sizing:border-box;max-width:min(320px,calc(100vw - 32px));text-align:left;line-height:1.35}
+
+/* 4 Dec 2026: telefon — karty budowy nie wychodzą poza kontener: nazwa, wartości parametrów i produkt zawijają się */
+@media(max-width:520px){
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .industry-build-card.card-v2{white-space:normal;overflow:visible;overflow-x:visible;padding:12px}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-head{gap:12px}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-head>*:not(.card-symbol){min-width:0}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .industry-build-title{white-space:normal;overflow-wrap:break-word;min-width:0;flex:1 1 auto}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-spec{white-space:normal;min-width:0}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-spec>span:not(.card-spec-icon):not(.card-spec-value){flex:0 1 auto;min-width:0}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-spec-value{white-space:normal;flex:1 1 0;min-width:0;justify-content:flex-end;text-align:right;flex-wrap:wrap;overflow-wrap:anywhere}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-product{display:inline-flex;min-width:0;white-space:normal;text-align:right}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-product img{flex:none}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .card-resources{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+html body.game-app.game-navy.game-civic.infrastructure-room #industry-build-cards .card-v2 .industry-build-requirement{white-space:normal}
+}

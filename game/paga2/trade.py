@@ -271,13 +271,29 @@ def deliverable(ctx,offer_id):
     return cache[offer_id]
 
 
+def isolated(ctx):
+    """4 Dec 2026: powód braku handlu, gdy państwo nie ma żadnej drogi dostawy (kolej do innego państwa, port, czynne
+    lotnisko — game.trade_routes.trade_route_problem); '' — państwo może handlować. Liczone raz na przebieg."""
+    if getattr(ctx,'_isolation',None) is None:
+        try:
+            from game.trade_routes import trade_route_problem
+            with Session(db.engine) as session:
+                ctx._isolation=trade_route_problem(session,ctx.country_id,ctx.now) or ''
+                session.rollback()
+        except Exception:
+            ctx._isolation=''   # brak wiedzy — decyzję zostawiamy grze
+    return ctx._isolation
+
+
 def propose(ctx):
     screen=trade_screen(ctx)
     if not screen:return []
     factors=pricing.market_factors(screen.get('offers'))
     from game.paga2.demands import propose as demand_options   # 4 Dec 2026 (ZEUS-GAME-0005 / WYM0040): zapotrzebowania
     withdraw=withdraw_options(ctx,screen);withdrawn={o.payload['offer_id'] for o in withdraw}
-    return policy_options(ctx,screen)+sell_options(ctx,screen,factors)+withdraw+[o for o in reprice_options(ctx,screen) if o.payload['offer_id'] not in withdrawn]+buy_options(ctx,screen,factors)+demand_options(ctx,screen,factors)
+    # 4 Dec 2026: bez drogi dostawy (gra: tradeProblem) państwo nie wystawia ofert ani zapotrzebowań — rozwija transport
+    blocked=bool(screen.get('tradeProblem'))
+    return policy_options(ctx,screen)+([] if blocked else sell_options(ctx,screen,factors))+withdraw+[o for o in reprice_options(ctx,screen) if o.payload['offer_id'] not in withdrawn]+buy_options(ctx,screen,factors)+demand_options(ctx,screen,factors)
 
 
 def execute(ctx,option):

@@ -116,3 +116,6 @@ html body.game-app.game-navy.game-civic.trade-room #trade-port-fees-dialog .trad
   html body.game-app.game-navy.game-civic.trade-room #trade-port-fees-dialog .trade-fees-actions button{flex:1 1 0;min-width:0;padding:8px 10px;white-space:normal}
   html body.game-app.game-navy.game-civic.trade-room #trade-port-fees-dialog .trade-fees-actions #trade-port-fees-close{flex:0 1 auto}
 }
+/* 4 Dec 2026: państwo bez drogi dostawy — komunikat nad formularzem oferty */
+.trade-route-problem{margin:0 0 12px;padding:10px 12px;border:1px solid #e3b4ad;border-left:4px solid #c0392b;border-radius:6px;background:#fdecea;color:#8e1f14;font-size:13px;line-height:1.45}
+.trade-route-problem[hidden]{display:none}

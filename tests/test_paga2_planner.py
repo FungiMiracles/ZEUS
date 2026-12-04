@@ -328,6 +328,16 @@ class PlannerEngineTests(Paga2Fixture,unittest.TestCase):
         self.assertLess(buy['payload']['count'],25)  # zakup częściowy w granicach rozwagi
         self.assertTrue(any('częściowy' in note for note in buy['notes']))
 
+    def test_country_without_trade_route_considers_transport_goals(self):
+        # 4 Dec 2026: brak drogi dostawy (kolej, port, lotnisko) — technologie transportu są kandydatami także poza priorytetami
+        profile=db.session.get(Paga2Profile,1);profile.priorities=['offensive_army'];db.session.commit()
+        goals=lambda decision:{o['payload']['goal'] for o in decision.options if o['action']=='PLAN_START'}
+        with patch('game.paga2.trade.isolated',return_value=''):
+            self.assertFalse(goals(self.cycle())&set(planner.TRANSPORT_GOALS))
+        db.session.query(Paga2Plan).delete();db.session.commit()
+        with patch('game.paga2.trade.isolated',return_value='Państwo nie ma jak wysłać ani odebrać towaru.'):
+            self.assertTrue(goals(self.cycle())&set(planner.TRANSPORT_GOALS))
+
     def test_plan_without_progress_is_abandoned(self):
         self.holdings=FakeHoldings()
         with patch('game.paga2.engine.Context.sector_start',lambda ctx,s:0),patch('game.paga2.engine.Context.available',lambda ctx,s:0):

@@ -58,6 +58,7 @@ PRIORITY_GOALS={
     'trade':['tech:rail_transport','tech:air_transport','mine:zloto','mine:srebro','mine:kerbit','mine:natsyt','mine:ropa_naftowa'],
 }
 TRANSPORT_GOALS=('tech:rail_transport','tech:air_transport')
+ISOLATION_BONUS=.6   # 4 Dec 2026: państwo bez drogi dostawy (game.paga2.trade.isolated) — kolej i lotnictwo na czele kolejki celów
 TRANSPORT_TRADE_BONUS=.15   # premia w wyborze nowych celów: ×(skłonność do handlu − 50)/50 (skłonność 100 → +0,15 ≈ waga 1. priorytetu)
 # Powinowactwo cech do rodzajów celów (skala -1..1).
 MILITARY_FACTORIES={'tanks','missiles','armored','drones','fighters','shipyard','interceptor_ammo','launchers'}
@@ -527,6 +528,9 @@ def propose(ctx):
     except AttributeError:pass
     from game.paga2.catalog import priority_weights
     weights=priority_weights(ctx.priorities)
+    # 4 Dec 2026: brak drogi dostawy liczony przed otwarciem sesji planów (osobna sesja odczytu — game.paga2.trade.isolated)
+    from game.paga2.trade import isolated
+    no_trade_route=bool(isolated(ctx))
     with Session(db.engine) as session,session.begin():
         plans=[row for row in session.scalars(select(Paga2Plan).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status=='ACTIVE').order_by(Paga2Plan.id).with_for_update())
                if row.goal.partition(':')[0] in PLANNER_KINDS]
@@ -574,8 +578,16 @@ def propose(ctx):
                 if priority is None:continue
                 entry=candidates.setdefault(goal,{'effects':{},'priority':priority})
                 entry['effects'][priority]=max(entry['effects'].get(priority,0),1.0);entry['rebuild']=True
+            # 4 Dec 2026: państwo bez żadnej drogi dostawy (brak kolei do sąsiada, portu, lotniska) nie może handlować — technologie
+            # transportu są kandydatami niezależnie od priorytetów i dostają premię ISOLATION_BONUS
+            cut_off=no_trade_route and bool(weights)
+            if cut_off:
+                for goal in TRANSPORT_GOALS:
+                    if goal in goals:continue
+                    entry=candidates.setdefault(goal,{'effects':{},'priority':next(iter(weights))})
+                    entry['effects'][entry['priority']]=max(entry['effects'].get(entry['priority'],0),1.0);entry['isolated']=True
             # 22 Nov 2026: skłonność do handlu podnosi technologie transportu (kolej, lotnictwo) w kolejce celów
-            trade_bonus=TRANSPORT_TRADE_BONUS*(ctx.traits.get('trade_propensity',50)-50)/50
+            trade_bonus=TRANSPORT_TRADE_BONUS*(ctx.traits.get('trade_propensity',50)-50)/50+(ISOLATION_BONUS if cut_off else 0)
             rank=lambda item:(sum(weights[p]*v for p,v in item[1]['effects'].items())+(trade_bonus if item[0] in TRANSPORT_GOALS else 0)
                               +(REBUILD_BONUS if item[1].get('rebuild') else 0))
             evaluated=[]

@@ -86,3 +86,17 @@ html body.game-app.game-navy.game-civic .newspaper .newspaper-table :is(th,td){b
 html body.game-app.game-navy.game-civic .newspaper .newspaper-table .is-number{text-align:right}
 html body.game-app.game-navy.game-civic .newspaper .newspaper-change.is-up{color:#1f5f2c}
 html body.game-app.game-navy.game-civic .newspaper .newspaper-change.is-down{color:#8a1c1c}
+/* 4 Dec 2026: telefon — tabela statystyk i liczby bez zawijania w środku słów i liczb */
+@media (max-width:640px){
+html body.game-app .newspaper .newspaper-figures{gap:8px}
+html body.game-app .newspaper .newspaper-figures div{padding:8px 6px}
+html body.game-app .newspaper .newspaper-figures dt{font-size:10px;letter-spacing:.04em}
+html body.game-app .newspaper .newspaper-figures dd{font-size:clamp(15px,4.4vw,24px);white-space:nowrap}
+html body.game-app .newspaper .newspaper-table{font-size:13px;table-layout:auto}
+html body.game-app .newspaper .newspaper-table :is(th,td){padding:5px 4px;word-break:normal;overflow-wrap:normal;hyphens:manual}
+html body.game-app .newspaper .newspaper-table td{white-space:nowrap}
+html body.game-app .newspaper .newspaper-table thead th{font-size:9.5px;letter-spacing:.02em;line-height:1.25;vertical-align:bottom}
+html body.game-app .newspaper .newspaper-table tbody th{font-size:13px;vertical-align:middle}
+html body.game-app .newspaper .newspaper-resource{gap:5px}
+html body.game-app .newspaper .newspaper-resource img{width:18px;height:18px;flex:none}
+}

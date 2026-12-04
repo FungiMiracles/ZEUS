@@ -209,6 +209,9 @@ def create_offer(user_id,data):
         from game.warehouse import warehouse_city
         origin=warehouse_city(session,country_id)
         if origin is None:raise FinanceError('Państwo nie ma na mapie miasta, w którym mógłby znajdować się magazyn.')
+        from game.trade_routes import trade_route_problem   # 4 Dec 2026: bez żadnej drogi dostawy nie ma handlu
+        problem=trade_route_problem(session,country_id)
+        if problem:raise FinanceError(problem)
         from game.research_service import settle_production
         settle_production(session,country_id,game_now())
         for code,quantity in sorted(cargo.items()):

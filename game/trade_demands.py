@@ -94,6 +94,10 @@ def create_demand(user_id, data):
         count = session.scalar(select(func.count(TradeDemand.id)).where(TradeDemand.panstwo_id == country_id, TradeDemand.status == 'open'))
         if count >= MAX_OPEN_DEMANDS:
             raise FinanceError(f'Państwo może mieć najwyżej {MAX_OPEN_DEMANDS} otwartych zapotrzebowań.')
+        from game.trade_routes import trade_route_problem   # 4 Dec 2026: bez żadnej drogi dostawy nie ma handlu
+        problem = trade_route_problem(session, country_id)
+        if problem:
+            raise FinanceError(problem)
         now = game_now()
         demand = TradeDemand(panstwo_id=country_id, user_id=user_id, code=code, quantity=quantity, remaining=quantity, status='open',
                              request_id=key, created_game_at=now, created_at=utc_now())
@@ -154,8 +158,9 @@ def expire_demands(session, now=None):
 
 # ───────────────────────────── oferty na zapotrzebowanie ─────────────────────────────
 
-def response_problem(session, demand, seller_id):
-    """Powód, dla którego `seller_id` nie może złożyć oferty na zapotrzebowanie (None — może). WYM0039 c, WYM0042."""
+def response_problem(session, demand, seller_id, net=None):
+    """Powód, dla którego `seller_id` nie może złożyć oferty na zapotrzebowanie (None — może). WYM0039 c, WYM0042.
+    4 Dec 2026: także brak drogi dostawy z magazynu oferującego do magazynu zgłaszającego (game.trade_routes.can_deliver)."""
     from game.governance import controller_id
     if controller_id(session, seller_id) == controller_id(session, demand.panstwo_id):
         return 'To zapotrzebowanie Twojego państwa.'
@@ -170,7 +175,14 @@ def response_problem(session, demand, seller_id):
         if not ammunition_allowed(session, seller_id, demand.panstwo_id):
             return 'Relacje lub stan dyplomatyczny państw nie pozwalają na handel amunicją przeciwrakietową.'
     from game.trade_tech import sale_problem
-    return sale_problem(session, seller_id, cargo)
+    problem = sale_problem(session, seller_id, cargo)
+    if problem:
+        return problem
+    from game.trade_routes import can_deliver
+    if not can_deliver(session, seller_id, demand.panstwo_id, cargo, net=net):
+        return (f'Brak drogi dostawy do magazynu państwa {_name(session, demand.panstwo_id)} (kolej, port, lotnisko) — '
+                'nie możesz złożyć oferty na to zapotrzebowanie.')
+    return None
 
 
 def respond(user_id, data):
@@ -293,6 +305,8 @@ def state(session, country_id, names, flag):
                                  .order_by(TradeOffer.id)):
         responses.setdefault(offer.demand_id, []).append(offer)
     stamp = lambda value: value.isoformat() + 'Z' if value else None
+    from game.trade_routes import RailNetwork
+    net = RailNetwork(session)   # 4 Dec 2026: jedna sieć kolejowa dla sprawdzenia dróg dostawy wszystkich zapotrzebowań
     result = []
     for demand in demands:
         own = demand.panstwo_id == country_id
@@ -308,6 +322,6 @@ def state(session, country_id, names, flag):
         else:
             mine = next((o for o in offers if o.panstwo_id == country_id), None)
             item['myResponse'] = {'id': mine.id, 'quantity': _offer_quantity(mine), 'price': str(mine.price)} if mine else None
-            item['problem'] = response_problem(session, demand, country_id)
+            item['problem'] = response_problem(session, demand, country_id, net)
         result.append(item)
     return result
