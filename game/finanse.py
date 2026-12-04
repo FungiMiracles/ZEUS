@@ -247,6 +247,9 @@ def _approved_details(database_session, budget_id, country_id):
         "opening_reserve": budget.opening_reserve,
         "budget_total": budget.budget_total,
         "imf_collection": getattr(budget, "imf_collection", 0) or 0,
+        # 4 Dec 2026: przymusowa spłata pożyczek po terminie — według wierzycieli (game.loan_collection)
+        "loan_collection": getattr(budget, "loan_collection", 0) or 0,
+        "loan_collections": __import__("game.loan_collection", fromlist=["budget_details"]).budget_details(database_session, budget.id),
         "military_upkeep": getattr(budget, "military_upkeep", None),
         "military_upkeep_details": getattr(budget, "military_upkeep_details", None),
         "rail_income": getattr(budget, "rail_income", 0) or 0,

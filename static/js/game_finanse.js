@@ -364,6 +364,23 @@ function formatRatio(numerator, denominator, digits = 2) {
             row.hidden = !((decimalParts(state.imf_collection || "0")?.value ?? 0n) > 0n);
         });
 
+        // 4 Dec 2026: przymusowa spłata pożyczek po terminie — osobny wiersz dla każdego wierzyciela (ekran zatwierdzania i historia).
+        root.querySelectorAll("[data-loan-collection-template]").forEach(template => {
+            template.parentElement.querySelectorAll("[data-loan-collection-row]:not([data-loan-collection-template])").forEach(row => row.remove());
+            const items = (state.loan_collections || []).filter(item => (decimalParts(item.amount || "0")?.value ?? 0n) > 0n);
+            let anchor = template;
+            for (const item of items) {
+                const row = template.cloneNode(true);
+                row.removeAttribute("data-loan-collection-template");
+                row.hidden = false;
+                row.querySelector("[data-loan-lender]").textContent = item.lender;
+                row.querySelector("[data-loan-amount]").textContent = "−" + moneyText(item.amount);
+                anchor.after(row);
+                anchor = row;
+            }
+            template.parentElement.querySelectorAll("[data-loan-collection-note]").forEach(note => { note.hidden = !items.length; });
+        });
+
         // 25 Nov 2026: utrzymanie wojska za poprzedni okres przy rekordzie sił zbrojnych — składniki, część z rezerwy, demobilizacja.
         root.querySelectorAll("[data-military-upkeep-row]").forEach(row => {
             const details = state.military_upkeep_details;

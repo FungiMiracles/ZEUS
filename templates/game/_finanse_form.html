@@ -164,6 +164,15 @@
                     <dt>Spłata zaległości w MFW</dt>
                     <dd data-value="imf_collection" data-money data-negative>—</dd>
                 </div>
+                {# 4 Dec 2026: pożyczki od państw po terminie (4 okresy) pobierane przed podziałem — wiersz dla każdego wierzyciela (game_finanse.js) #}
+                <div class="finance-metric-debit" data-loan-collection-row data-loan-collection-template hidden>
+                    <dt>Spłata pożyczki — wierzyciel: <span data-loan-lender></span></dt>
+                    <dd data-loan-amount>—</dd>
+                </div>
+                <div class="finance-metric-note" data-loan-collection-note hidden>
+                    <dt>Kwotę do podziału pomniejszono o spłatę pożyczek, których termin (4 okresy budżetowe) minął.</dt>
+                    <dd></dd>
+                </div>
                 <div class="finance-metric-total">
                     <dt>Suma dostępnych do podziału środków na {{ fp.current }}</dt>
                     <dd data-value="budget_total" data-money>—</dd>

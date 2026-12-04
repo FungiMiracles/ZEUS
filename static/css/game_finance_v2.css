@@ -146,3 +146,7 @@ html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-allocatio
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-allocation-details[open]>.finance-allocation-summary::before{transform:rotate(45deg)}
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-allocation-summary .finance-section-title{margin:0}
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-allocation-details[open]>.finance-allocation-summary{margin-bottom:12px}
+/* 4 Dec 2026: przymusowa spłata pożyczek po terminie — objaśnienie pod wierszami wierzycieli (na całą szerokość) */
+html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note{grid-column:1/-1;padding:8px 12px;background:#fdecea;border-color:#f3c5bf;border-left-color:var(--v2-red)}
+html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note dt{color:#8c2318;font-size:12px;font-weight:600;letter-spacing:normal;text-transform:none}
+html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note dd{display:none}

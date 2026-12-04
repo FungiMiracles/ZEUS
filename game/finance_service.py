@@ -218,7 +218,7 @@ def _general_tax_basis(session,country_id):
     return capture_basis(session,country_id)
 
 
-def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, revenue_basis=None, share=Decimal("0.5"), imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, military_upkeep=None, status_bonus_rate=ZERO):
+def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, revenue_basis=None, share=Decimal("0.5"), imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, military_upkeep=None, status_bonus_rate=ZERO, loan_due=ZERO):
     """Czyste obliczenia. Funkcja nie korzysta z bazy."""
 
     with localcontext() as context:
@@ -279,7 +279,10 @@ def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, re
         imf_collection = collection_amount(money(imf_due or ZERO, "Dług w MFW"), reserve + tax_total + rail_income + air_income + status_income)
         # 23 Nov 2026: utrzymanie wojska (game.military_upkeep) pobierane po spłacie MFW, przed podziałem; gdy środków nie
         # starcza — tyle, ile jest (reszta to demobilizacja przy zatwierdzeniu). None — zasada wyłączona (budżet testowy).
-        available = reserve + tax_total + rail_income + air_income + status_income - imf_collection
+        # 4 Dec 2026: pożyczki od państw po terminie spłaty (4 okresy) — po MFW, razem z nim najwyżej 65% środków (game.loan_collection).
+        from game.loan_collection import collection_amount as loan_collection_amount
+        loan_collection = loan_collection_amount(money(loan_due or ZERO, "Pożyczki po terminie"), reserve + tax_total + rail_income + air_income + status_income, imf_collection)
+        available = reserve + tax_total + rail_income + air_income + status_income - imf_collection - loan_collection
         military_due = money(military_upkeep or ZERO, "Utrzymanie wojska")
         military_collection = min(military_due, max(ZERO, available))
         budget_total = money(available - military_collection, "Dostępne środki")
@@ -319,6 +322,8 @@ def calculate_budget(gdp, population, reserve, pit_rate, cit_rate, shares, *, re
             "opening_reserve": reserve,
             "imf_due": money(imf_due or ZERO),
             "imf_collection": imf_collection,
+            "loan_due": money(loan_due or ZERO),
+            "loan_collection": loan_collection,
             "military_upkeep_due": military_due,
             "military_upkeep": military_collection if military_upkeep is not None else None,
             "rail_population": int(rail_population or 0),
@@ -480,7 +485,8 @@ def _reserve_for_account(account, previous):
         from game.trade_service import reserve_delta
         from game.admin_finance import adjustment_delta
         from game.imf import reserve_delta as imf_delta
-        incoming=loan_delta(object_session(account),account.panstwo_id,None)+reserve_delta(object_session(account),account.panstwo_id,None)+adjustment_delta(object_session(account),account.panstwo_id,None)+imf_delta(object_session(account),account.panstwo_id,None)
+        from game.loan_collection import reserve_delta as collected_delta   # 4 Dec 2026: pobrania od dłużników
+        incoming=collected_delta(object_session(account),account.panstwo_id,None)+loan_delta(object_session(account),account.panstwo_id,None)+reserve_delta(object_session(account),account.panstwo_id,None)+adjustment_delta(object_session(account),account.panstwo_id,None)+imf_delta(object_session(account),account.panstwo_id,None)
         if (
             account.last_budget_id is not None
             or account.reserve_balance != incoming
@@ -497,9 +503,10 @@ def _reserve_for_account(account, previous):
     from game.budget_transfers import transfer_delta
     from game.imf import reserve_delta as imf_delta
     from game.cities import reserve_spent as city_reserve   # 21 Nov 2026: rezerwa wydana na obiekty miejskie
+    from game.loan_collection import reserve_delta as collected_delta   # 4 Dec 2026: pobrania od dłużników do rezerwy wierzyciela
     if (
         account.last_budget_id != previous.id
-        or account.reserve_balance != previous.closing_reserve + imf_delta(object_session(account),account.panstwo_id,previous.id) + loan_delta(object_session(account),account.panstwo_id,previous.id) + adjustment_delta(object_session(account),account.panstwo_id,previous.id) + transfer_delta(object_session(account),previous.id,"reserve") + reserve_delta(object_session(account),account.panstwo_id,previous.id) - reserve_spent(object_session(account), previous.id) - city_reserve(object_session(account), previous.id)
+        or account.reserve_balance != previous.closing_reserve + collected_delta(object_session(account),account.panstwo_id,previous.id) + imf_delta(object_session(account),account.panstwo_id,previous.id) + loan_delta(object_session(account),account.panstwo_id,previous.id) + adjustment_delta(object_session(account),account.panstwo_id,previous.id) + transfer_delta(object_session(account),previous.id,"reserve") + reserve_delta(object_session(account),account.panstwo_id,previous.id) - reserve_spent(object_session(account), previous.id) - city_reserve(object_session(account), previous.id)
     ):
         raise FinanceError("Saldo rachunku nie odpowiada ostatniemu budżetowi.")
 
@@ -614,7 +621,7 @@ def cover_dues(calculation, sectors):
     }
 
 
-def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, dues=None, status_rate=ZERO):
+def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_population=0, rail_infrastructure=100, air_income=ZERO, dues=None, status_rate=ZERO, loan_due=ZERO):
     """Znacznik wykrywający zmianę podstaw od ostatniego podglądu."""
 
     from game.civic_models import CountryTaxPolicy
@@ -640,6 +647,8 @@ def _basis_token(country, year, period, reserve, previous, imf_due=ZERO, rail_po
         data["sector_dues"] = {code: str(money(amount)) for code, amount in dues.items() if amount}
     if imf_due:
         data["imf_due"] = str(money(imf_due))   # 18 Nov 2026: zmiana zaległości w MFW wymaga odświeżenia podglądu
+    if loan_due:
+        data["loan_due"] = str(money(loan_due))   # 4 Dec 2026: spłata pożyczki przed terminem zmienia pobranie z budżetu
     if rail_population:
         data["rail_population"] = int(rail_population)   # 19 Nov 2026: ukończona linia kolejowa zmienia dochody z kolei
         data["rail_infrastructure"] = str(rail_infrastructure)
@@ -707,6 +716,8 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
         reserve = _reserve_for_account(account, previous) + pending_sweep(session, country.PANSTWO_ID, previous, account)
         from game.imf import due_amount
         imf_due = due_amount(session, country.PANSTWO_ID, (year, period))
+        from game.loan_collection import due_amount as loan_due_amount
+        loan_due = loan_due_amount(session, country.PANSTWO_ID, (year, period))
         from game.rail import connected_population, rail_infrastructure as rail_level
         rail_population = connected_population(session, country.PANSTWO_ID)
         rail_infrastructure = rail_level(session, country.PANSTWO_ID)
@@ -745,10 +756,14 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
             rail_infrastructure=rail_infrastructure,
             air_income=air_income,
             status_bonus_rate=status_rate,
+            loan_due=loan_due,
         )
         # 25 Nov 2026: utrzymanie za poprzedni okres pokrywane z sektorów (wojsko — siły zbrojne; obiekty miejskie —
         # ochrona zdrowia, edukacja, infrastruktura, polityka socjalna); brakującą część pokrywa rezerwa.
         result["military_upkeep_details"] = upkeep_data(dues["military"])
+        # 4 Dec 2026: kwota pobierana na pożyczki po terminie według wierzycieli (ekran zatwierdzania budżetu)
+        from game.loan_collection import preview as loan_preview
+        result["loan_collections"] = loan_preview(session, country.PANSTWO_ID, (year, period), result["loan_collection"])
         result.update(cover_dues(result, dues["sectors"]))
         result["dues_prepaid"] = dues["prepaid"]
         result["dues_period"] = period_label(*dues["period"]) if dues["period"] else None
@@ -769,7 +784,7 @@ def preview_budget(user_id, pit_rate=None, cit_rate=None, shares=None,
             "period": period,
             "has_previous": previous is not None,
             "basis_token": _basis_token(
-                country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate
+                country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate, loan_due
             ),
         })
 
@@ -946,6 +961,8 @@ def approve_in_transaction(
     reserve = _reserve_for_account(account, previous)
     from game.imf import due_amount
     imf_due = due_amount(session, country.PANSTWO_ID, (year, period))
+    from game.loan_collection import due_amount as loan_due_amount
+    loan_due = loan_due_amount(session, country.PANSTWO_ID, (year, period))
     from game.rail import connected_population, rail_infrastructure as rail_level
     rail_population = connected_population(session, country.PANSTWO_ID)
     rail_infrastructure = rail_level(session, country.PANSTWO_ID)
@@ -958,7 +975,7 @@ def approve_in_transaction(
 
     if not automatic and forced_by is None:
         actual_basis = _basis_token(
-            country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate
+            country, year, period, reserve, previous, imf_due, rail_population, rail_infrastructure, air_income, dues["sectors"], status_rate, loan_due
         )
 
         if (
@@ -998,6 +1015,7 @@ def approve_in_transaction(
             rail_infrastructure=rail_infrastructure,
             air_income=air_income,
             status_bonus_rate=status_rate,
+            loan_due=loan_due,
     )
 
     # 25 Nov 2026: utrzymanie wojska za poprzedni okres — z przydziału sił zbrojnych, brakująca część z rezerwy (przydział
@@ -1066,6 +1084,7 @@ def approve_in_transaction(
         tax_total=calculation["tax_total"],
         budget_total=calculation["budget_total"],
         imf_collection=calculation["imf_collection"],
+        loan_collection=calculation["loan_collection"],
         military_upkeep=ZERO,
         military_upkeep_details=upkeep_details,
         rail_income=calculation["rail_income"],
@@ -1172,6 +1191,17 @@ def approve_in_transaction(
         )
         from game.imf import record_collection
         record_collection(session, country.PANSTWO_ID, budget, calculation["imf_collection"], captured_game_time)
+
+    # 4 Dec 2026: pożyczki od państw po terminie — pobrana kwota trafia do rezerw wierzycieli (game.loan_collection).
+    if calculation["loan_collection"] > 0:
+        _post_transaction(
+            session, account, budget,
+            "LOAN_COLLECTION", "DEBIT",
+            calculation["loan_collection"],
+            captured_real_time, captured_game_time,
+        )
+        from game.loan_collection import record as record_loan_collection
+        record_loan_collection(session, country.PANSTWO_ID, budget, calculation["loan_collection"], captured_game_time)
 
     # 25 Nov 2026: pobrane utrzymanie wojska to wydatek sektora sił zbrojnych nowego budżetu.
     from game.military_upkeep import record as record_upkeep

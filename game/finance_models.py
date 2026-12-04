@@ -181,6 +181,9 @@ class StateBudget(db.Model):
     budget_total = db.Column(db.Numeric(30, 2), nullable=False)
     # 18 Nov 2026: przymusowa spłata zaległego długu w MFW pobrana przed podziałem środków (game.imf).
     imf_collection = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
+    # 4 Dec 2026: przymusowa spłata pożyczek od innych państw po terminie (4 okresy) — po MFW, przed podziałem środków
+    # (game.loan_collection; szczegóły według wierzycieli: game_loan_collections).
+    loan_collection = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
     # 19 Nov 2026: dochody z kolei (game.rail) — doliczane do środków budżetu.
     rail_income = db.Column(db.Numeric(30, 2), nullable=False, default=0, server_default="0")
     # 20 Nov 2026: dochody z połączeń lotniczych (game.airports) — doliczane do środków budżetu.
@@ -280,6 +283,7 @@ class StateBudget(db.Model):
             AND expenditure_total >= 0
             AND closing_reserve >= 0
             AND imf_collection >= 0
+            AND loan_collection >= 0
             AND rail_income >= 0
             AND air_income >= 0
             AND status_income >= 0
@@ -289,7 +293,7 @@ class StateBudget(db.Model):
         ),
         CheckConstraint(
             """
-            budget_total = opening_reserve + tax_total + rail_income + air_income + status_income - imf_collection - COALESCE(military_upkeep, 0)
+            budget_total = opening_reserve + tax_total + rail_income + air_income + status_income - imf_collection - loan_collection - COALESCE(military_upkeep, 0)
             AND budget_total = expenditure_total + closing_reserve
             """,
             name="ck_gsb_balance",
@@ -653,7 +657,7 @@ class StateFinancialTransaction(db.Model):
             )
             OR
             (
-                operation_type IN ('IMF_COLLECTION', 'MILITARY_UPKEEP')
+                operation_type IN ('IMF_COLLECTION', 'LOAN_COLLECTION', 'MILITARY_UPKEEP')
                 AND direction = 'DEBIT'
                 AND category_code IS NULL
             )

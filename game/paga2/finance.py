@@ -129,7 +129,7 @@ def loan_options(ctx):
     own=[loan for loan in loans if loan.get('ownRequest')]
     for loan in own:
         if loan.get('status')!='accepted' or loan_age_days(loan)<LOAN_REPAY_AFTER_DAYS:continue
-        amount=float(loan.get('amount') or 0)
+        amount=float(loan.get('outstanding') or loan.get('amount') or 0)   # 4 Dec 2026: bez części pobranej przymusowo z budżetu
         if reserve-planned>=amount*(1.5+t.get('debt_tolerance',50)/50):
             options.append(Option(key=f'loan:repay:{loan["id"]}',domain='finance',action='LOAN_REPAY',label=f'Spłata pożyczki #{loan["id"]} ({amount/1e9:.2f} MLD) dla {loan.get("lender")}',
                                   target=loan.get('lenderId'),stance='friendly',effects={'financial_stability':.8},traits={'fiscal_conservatism':.8,'debt_tolerance':-.6,'predictability':.3},
@@ -314,15 +314,20 @@ def relation_factor(relation):
     return (index-5)/5
 
 
-def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=False,status_factor=1.0):
+def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=False,status_factor=1.0,forced=0):
     """Decyzja o wniosku: (przyjąć?, część rezerwy, którą państwo gotowe jest pożyczyć, uzasadnienie).
 
     Część rezerwy = 25% + 35% × relacja + 25% × solidarność − 25% × konserwatyzm (cechy 0–100 względem 50), w granicach 0–75%.
     Wniosek jest przyjmowany, gdy kwota mieści się w tej części rezerwy, a relacja jest co najmniej chłodna i nie trwa wojna.
-    3 Dec 2026: status_factor — mnożnik za status geopolityczny wnioskującego (game.paga2.geostatus.PRIVILEGES), do 90% rezerwy."""
+    3 Dec 2026: status_factor — mnożnik za status geopolityczny wnioskującego (game.paga2.geostatus.PRIVILEGES), do 90% rezerwy.
+    4 Dec 2026: forced — liczba pożyczek tego wnioskującego przymusowo ściągniętych z jego budżetu na naszą rzecz w ostatnich
+    4 okresach (game.loan_collection); każda obniża zaufanie o 20%: część rezerwy × 0,8 za każdą."""
     rel=relation_factor(relation);sol=(float(solidarity)-50)/50;cons=(float(fiscal_conservatism)-50)/50
     share=clip(.25+.35*rel+.25*sol-.25*cons,0.0,.75)
     if status_factor!=1.0:share=clip(share*status_factor,0.0,.9)
+    from game.loan_collection import trust_factor
+    trust=trust_factor(forced)
+    if trust!=1.0:share=share*trust
     limit=max(0.0,float(reserve))*share
     from services.natural_resources import normalized
     name=normalized(relation or 'neutralne')
@@ -332,7 +337,8 @@ def loan_decision(amount,reserve,relation,fiscal_conservatism,solidarity,at_war=
             else f'kwota {float(amount)/1e9:.2f} MLD mieści się w limicie {limit/1e9:.2f} MLD' if accept
             else f'kwota {float(amount)/1e9:.2f} MLD przekracza limit {limit/1e9:.2f} MLD')
     note=(f'Relacja: {relation} ({rel:+.1f}), rezerwa: {float(reserve)/1e9:.2f} MLD, konserwatyzm fiskalny: {float(fiscal_conservatism):.0f}, '
-          f'solidarność: {float(solidarity):.0f}'+(f', status geopolityczny ×{status_factor:.2f}' if status_factor!=1.0 else '')+f' → gotowość pożyczenia {share*100:.0f}% rezerwy; {reason}.')
+          f'solidarność: {float(solidarity):.0f}'+(f', status geopolityczny ×{status_factor:.2f}' if status_factor!=1.0 else '')
+          +(f', zaufanie ×{trust:.2f} (przymusowo ściągnięte pożyczki w ostatnich 4 okresach: {int(forced)})' if forced else '')+f' → gotowość pożyczenia {share*100:.0f}% rezerwy; {reason}.')
     return accept,round(share,3),note
 
 
@@ -349,7 +355,8 @@ def loan_decision_options(ctx):
             from game.paga2 import geostatus
             status_factor=geostatus.privilege(ctx,other,'loan')
         except Exception:status_factor=1.0
-        accept,share,note=loan_decision(amount,reserve,relation,t.get('fiscal_conservatism',50),t.get('solidarity',50),at_war=other in wars,status_factor=status_factor)
+        forced=int((screen.get('forcedCollections') or {}).get(str(other)) or 0)   # 4 Dec 2026: dłużnik, który nie spłacił w terminie
+        accept,share,note=loan_decision(amount,reserve,relation,t.get('fiscal_conservatism',50),t.get('solidarity',50),at_war=other in wars,status_factor=status_factor,forced=forced)
         if accept:reserve-=amount   # kolejne wnioski w tym przebiegu liczone od pomniejszonej rezerwy
         options.append(Option(key=f'loan:{"accept" if accept else "reject"}:{loan["id"]}',domain='finance',action='LOAN_ACCEPT' if accept else 'LOAN_REJECT',
                               label=f'{"Udzielenie" if accept else "Odmowa udzielenia"} pożyczki #{loan["id"]} ({amount/1e9:.2f} MLD) dla {loan.get("borrower")}',

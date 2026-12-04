@@ -106,6 +106,9 @@ def sector_balances(session,budget):
                                                                                                        ImfMovement.stage.in_(('disbursement','repayment')),condition)) or Decimal(0)
         receipts+=imf(ImfMovement.amount>0)
         spent['reserve']-=imf(ImfMovement.amount<0)
+    # 4 Dec 2026: pożyczki od dłużników ściągnięte przymusowo z ich budżetów zasilają rezerwę wierzyciela (game.loan_collection).
+    from game.loan_collection import reserve_delta as collected_delta
+    receipts+=collected_delta(session,budget.panstwo_id,budget.id)
     return {code:{'approved':approved.get(code,Decimal(0)),'adjustment':adjustments[code],
                   'allocated':approved.get(code,Decimal(0))+adjustments[code]+(receipts if code=='reserve' else 0),'spent':spent[code],
                   'remaining':max(Decimal(0),approved.get(code,Decimal(0))+adjustments[code]+(receipts if code=='reserve' else 0)-spent[code])} for code in CATEGORY_CODES}

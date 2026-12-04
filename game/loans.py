@@ -10,7 +10,7 @@ from models import Panstwo
 from game.models import GamePlayerCountry,GameUser,utc_now
 from game.forum_models import GameNotification
 from game.finance_models import StateFinancialAccount,StateBudget,BudgetTransfer,BudgetCategory
-from game.finance_service import FinanceError,FinanceConflict,_country_for_user,decimal_value,money,game_now,period_key,CATEGORY_CODES
+from game.finance_service import FinanceError,FinanceConflict,_country_for_user,decimal_value,money,game_now,period_key,CATEGORY_CODES,period_label
 from game.budget_transfers import precise,sector_balances
 from game.mining_service import request_key
 from game.loan_models import StateLoan,LoanMovement
@@ -88,7 +88,9 @@ def settle_loan(user_id,data):
         payer=loan.borrower_id if action=='repay' else loan.lender_id
         receiver=loan.lender_id if action=='repay' else loan.borrower_id
         accounts={country:account_for(session,country) for country in ids}
-        account=accounts[payer];gap=max(Decimal(0),loan.amount-account.reserve_balance)
+        # 4 Dec 2026: spłata obejmuje tylko część, której nie pobrano przymusowo z budżetu (game.loan_collection)
+        due=loan.outstanding if action=='repay' else loan.amount
+        account=accounts[payer];gap=max(Decimal(0),due-account.reserve_balance)
         if data.get('expected_gap') is not None and money(data['expected_gap'])!=gap:raise FinanceConflict('Stan rezerwy zmienił się. Odśwież listę i ponownie sprawdź kwotę uzupełnienia.')
         if gap:
             source=data.get('funding_category')
@@ -100,11 +102,14 @@ def settle_loan(user_id,data):
             key=str(uuid5(NAMESPACE_URL,f'loan-funding:{loan.id}:{action}:{budget.id}'))
             session.add(BudgetTransfer(budget_id=budget.id,user_id=user_id,source=source,destination='reserve',amount=gap,request_id=key,created_at=utc_now(),game_datetime=game_now()))
             account.reserve_balance+=gap
-        for country,amount in ((payer,-loan.amount),(receiver,loan.amount)):
+        for country,amount in ((payer,-due),(receiver,due)):
             target=accounts[country];target.reserve_balance=money(target.reserve_balance+amount);target.updated_at=utc_now()
             session.add(LoanMovement(loan_id=id,panstwo_id=country,budget_id=target.last_budget_id,amount=amount,stage='repayment' if action=='repay' else 'disbursement'))
         loan.status=final;loan.resolved_at=utc_now()
-        for country in ids:notify(session,country,f'Pożyczka #{id}, {loan.amount} ROI: '+('spłacona. Środki wróciły do rezerwy wierzyciela.' if action=='repay' else 'zaakceptowana. Środki przekazano między rezerwami państw.'))
+        if action=='accept':   # 4 Dec 2026: termin spłaty — 4 okresy budżetowe od okresu wypłaty
+            from game.loan_collection import set_terms
+            set_terms(loan,game_now())
+        for country in ids:notify(session,country,f'Pożyczka #{id}, {due} ROI: '+('spłacona. Środki wróciły do rezerwy wierzyciela.' if action=='repay' else 'zaakceptowana. Środki przekazano między rezerwami państw.'))
         return id
 
 
@@ -127,10 +132,16 @@ def loan_state(session,country_id):
         options=[{'code':code,'label':labels.get(code,code),'available':str(balances[code]['remaining'])} for code in CATEGORY_CODES if code!='reserve']
     items=[]
     for loan in session.scalars(select(StateLoan).where(or_(StateLoan.borrower_id==country_id,StateLoan.lender_id==country_id)).order_by(StateLoan.id.desc()).limit(200)):
-        items.append({'id':loan.id,'borrowerId':loan.borrower_id,'lenderId':loan.lender_id,'borrower':names.get(loan.borrower_id,''),'lender':names.get(loan.lender_id,''),'amount':str(loan.amount),'status':loan.status,'ownRequest':loan.borrower_id==country_id,'gap':str(max(Decimal(0),loan.amount-reserve)),'createdAt':loan.created_at.isoformat()+'Z'})
+        # 4 Dec 2026: termin spłaty i część pobrana przymusowo z budżetu (game.loan_collection); luka liczona od pozostałej kwoty
+        due=loan.outstanding if loan.status=='accepted' else loan.amount
+        items.append({'id':loan.id,'borrowerId':loan.borrower_id,'lenderId':loan.lender_id,'borrower':names.get(loan.borrower_id,''),'lender':names.get(loan.lender_id,''),'amount':str(loan.amount),'status':loan.status,'ownRequest':loan.borrower_id==country_id,'gap':str(max(Decimal(0),due-reserve)),'createdAt':loan.created_at.isoformat()+'Z',
+                      'outstanding':str(due),'collected':str(loan.collected or 0),'due':period_label(loan.due_year,loan.due_period) if loan.due_year else None})
     from game.lost_independence import lost_ids
     lost=lost_ids(session)   # 4 Dec 2026: bez państw anektowanych (lista wyboru gracza i kandydaci PAGA2 — game.paga2.finance.loan_options)
-    return {'countryId':country_id,'reserve':str(reserve),'loans':items,'fundingOptions':options,'countries':{str(id):name for id,name in names.items() if id!=country_id and id in active and id not in lost and controller_id(session,id)==id}}
+    # 4 Dec 2026: dłużnicy, od których w ostatnich 4 okresach przymusowo ściągnięto pożyczki na naszą rzecz (zaufanie PAGA2)
+    from game.loan_collection import forced_counts
+    forced={str(id):count for id,count in forced_counts(session,country_id,period_key(game_now())).items()}
+    return {'countryId':country_id,'reserve':str(reserve),'loans':items,'forcedCollections':forced,'fundingOptions':options,'countries':{str(id):name for id,name in names.items() if id!=country_id and id in active and id not in lost and controller_id(session,id)==id}}
 
 
 @loans_bp.get('/stan')

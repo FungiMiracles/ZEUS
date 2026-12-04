@@ -81,7 +81,7 @@ def outstanding(session, country_id):
 def state_debt(session, country_id):
     """Niespłacone pożyczki od innych państw (zaakceptowane, jeszcze nie spłacone)."""
     from game.loan_models import StateLoan
-    return session.scalar(select(func.coalesce(func.sum(StateLoan.amount), 0)).where(
+    return session.scalar(select(func.coalesce(func.sum(StateLoan.amount - StateLoan.collected), 0)).where(   # 4 Dec 2026: bez części pobranych przymusowo
         StateLoan.borrower_id == country_id, StateLoan.status == 'accepted')) or ZERO
 
 
