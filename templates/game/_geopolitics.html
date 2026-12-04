@@ -9,6 +9,9 @@
     <span class="geo-path-arrow" aria-hidden="true">▾</span>
   </button>
   <div class="geo-path-body" id="geo-path-body" hidden>
+    {# 4 Dec 2026: ścieżka przewijana w poziomie (strzałki i dotyk); dymek pozycjonuje game_geopolitics.js tuż pod kulą #}
+    <button type="button" class="geo-path-nav is-prev" data-geo-scroll="-1" aria-label="Przewiń ścieżkę w lewo" hidden>‹</button>
+    <div class="geo-path-scroll" id="geo-path-scroll">
     <ol class="geo-path">
       {% for step in game_geo.path %}
       <li class="geo-step {{ 'is-reached' if step.reached else 'is-locked' }}{{ ' is-current' if step.current else '' }}" tabindex="0"
@@ -31,6 +34,8 @@
       </li>
       {% endfor %}
     </ol>
+    </div>
+    <button type="button" class="geo-path-nav is-next" data-geo-scroll="1" aria-label="Przewiń ścieżkę w prawo" hidden>›</button>
   </div>
 </section>
 {% endif %}
