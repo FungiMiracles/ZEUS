@@ -1,10 +1,14 @@
 /* 30 Nov 2026 (ZEUS-GAME-0002): menu pod nazwą gracza i okno „Zgłoś błąd”. */
 .player-menu{position:relative;min-width:0;max-width:100%}
-.player-menu>summary{display:inline-flex;align-items:center;gap:6px;max-width:100%;cursor:pointer;list-style:none;padding:2px 6px;margin:0 -6px;border-radius:6px}
+/* 4 Dec 2026: login jako plakietka (obramowanie, ikona gracza, strzałka w kółku) — widać, że rozwija listę opcji */
+.player-menu>summary{display:inline-flex;align-items:center;gap:7px;box-sizing:border-box;max-width:100%;cursor:pointer;list-style:none;padding:3px 4px 3px 5px;margin:0;
+  border:1px solid #ffffff4d;border-radius:999px;background:#ffffff14;box-shadow:inset 0 1px 0 #ffffff1f,0 1px 3px #0000004d;transition:background .15s,border-color .15s}
 .player-menu>summary::-webkit-details-marker{display:none}
-.player-menu>summary:hover,.player-menu>summary:focus-visible,.player-menu[open]>summary{background:#ffffff1f;outline:none}
+.player-menu>summary:hover,.player-menu>summary:focus-visible,.player-menu[open]>summary{background:#ffffff2b;border-color:#f2c14e;outline:none}
+.player-menu>summary:focus-visible{box-shadow:0 0 0 2px #f2c14e80}
 .player-menu>summary strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.player-menu-caret{font-size:10px;opacity:.8;transition:transform .15s}
+.player-menu-avatar{flex:none;width:20px;height:20px;padding:2px;box-sizing:border-box;border-radius:50%;background:#ffffff26;filter:brightness(0) invert(1);object-fit:contain}
+.player-menu-caret{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#f2c14e;color:#1e3a5f;font-size:10px;line-height:1;opacity:1;transition:transform .15s}
 .player-menu[open] .player-menu-caret{transform:rotate(180deg)}
 .player-menu-items{position:absolute;left:0;top:calc(100% + 6px);z-index:2000;min-width:220px;padding:6px;border-radius:10px;background:#fff;color:#1f2d3d;box-shadow:0 10px 30px #00000055,0 0 0 1px #00000014;display:flex;flex-direction:column;gap:2px}
 .player-menu-form{margin:0}
@@ -13,7 +17,7 @@ html body.game-app.game-navy.game-civic .player-menu .player-menu-item:hover,htm
 .player-menu-item img{width:20px;height:20px;object-fit:contain;flex:none}
 html body.game-app.game-navy.game-civic .player-menu .player-menu-item.player-menu-danger,html body.game-app .player-menu .player-menu-item.player-menu-danger{color:#a4271b}
 html body.game-app.game-navy.game-civic .player-menu .player-menu-item.player-menu-danger:hover{background:#fdecea}
-.game-sidebar .sidebar-user .player-menu{flex:1 1 auto}
+.game-sidebar .sidebar-user .player-menu{flex:0 1 auto}
 .game-topbar .player-menu-items{left:auto;right:0}
 /* Okno „Zgłoś błąd” w nowej identyfikacji gry (jak #sidebar-admin-dialog) */
 html body.game-app.game-app.game-app.game-app dialog#bug-report-dialog{--bug-navy:#1E3A5F;--bug-navy-light:#2b4f7c;--bug-line:#d3dce9;--bug-text:#24324a;--bug-muted:#4d5f78;

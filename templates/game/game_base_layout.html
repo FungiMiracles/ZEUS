@@ -2,7 +2,7 @@
 {# 30 Nov 2026 (ZEUS-GAME-0002 / WYM0011): rozwijane menu pod nazwą gracza — Wyloguj, Panel administratora, Zgłoś błąd, Usuń konto #}
 {% macro player_menu(place) %}
 <details class="player-menu player-menu-{{ place }}" data-player-menu>
-  <summary aria-label="Menu gracza {{ game_user.username if game_user else 'Gracz' }}"><strong>{{ game_user.username if game_user else 'Gracz' }}</strong><span class="player-menu-caret" aria-hidden="true">▾</span></summary>
+  <summary aria-label="Menu gracza {{ game_user.username if game_user else 'Gracz' }}" title="Opcje gracza"><img class="player-menu-avatar" src="{{ url_for('static', filename='icons/CZŁOWIEK.svg') }}" alt=""><strong>{{ game_user.username if game_user else 'Gracz' }}</strong><span class="player-menu-caret" aria-hidden="true">▾</span></summary>
   <div class="player-menu-items">
     <form method="post" action="{{ game_logout_url }}" class="player-menu-form">
       <input type="hidden" name="csrf_token" value="{{ game_csrf_token }}">
@@ -27,7 +27,7 @@
 <title>{% block title %}ENTENDA GAME — ZEUS{% endblock %}</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_notifications.css', v='20261116-dipl-1') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261130-bug-4') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game_player_menu.css', v='20261204-badge-1') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_modern_dialogs.css', v='20261130-dlg-2') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/game_country_summary.css', v='20261023-1') }}">
 
