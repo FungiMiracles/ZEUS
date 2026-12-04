@@ -54,6 +54,6 @@
 <script id="trade-config" type="application/json">{{ trade_config|tojson }}</script>
 {% include 'game/_warehouse_modal.html' %}
 {% endblock %}
-{% block late_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_trade_navy.css',v='20261113-trade-3') }}"><link rel="stylesheet" href="{{ url_for('static',filename='css/game_trade_demands.css',v='20261204-filter-5') }}">{% endblock %}
+{% block late_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/game_trade_navy.css',v='20261113-trade-3') }}"><link rel="stylesheet" href="{{ url_for('static',filename='css/game_trade_demands.css',v='20261204-filter-6') }}">{% endblock %}
 {% block extra_js %}
 <script src="{{ url_for('static',filename='js/game_trade_navigation.js',v='20261125-train-2x') }}" defer></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="{{ url_for('static',filename='js/game_warehouse_location.js',v='20261123-ui-1') }}" defer></script><script src="{{ url_for('static',filename='js/game_trade.js',v='20261204-filter-1') }}" defer></script>{% endblock %}
