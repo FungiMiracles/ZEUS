@@ -36,7 +36,11 @@
             const fraction = elapsed / 86400000;
             clock.element.style.setProperty('--day-progress', (fraction * 360) + 'deg');
             const pad = value => String(value).padStart(2, '0');
-            clock.element.textContent = `${pad(now.getUTCDate())}.${pad(now.getUTCMonth() + 1)}.${now.getUTCFullYear()} CE`;
+            const date = `${pad(now.getUTCDate())}.${pad(now.getUTCMonth() + 1)}.${now.getUTCFullYear()} CE`;
+            // 4 Dec 2026: zegar gry pokazuje pod datą godzinę Entendy (GG:MM); zegar wiki — tylko datę
+            const dateSlot = clock.element.querySelector('[data-clock-date]'), timeSlot = clock.element.querySelector('[data-clock-time]');
+            if (dateSlot) dateSlot.textContent = date; else clock.element.textContent = date;
+            if (timeSlot) timeSlot.textContent = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`;
             document.querySelectorAll('.day-progress-fill').forEach(bar => { bar.style.width = (fraction * 100) + '%'; });
         }
     }

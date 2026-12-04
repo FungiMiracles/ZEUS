@@ -253,3 +253,9 @@ html body.game-app.game-navy dialog#sidebar-admin-dialog #sidebar-admin-cancel:h
 html body.game-app.game-navy dialog#sidebar-admin-dialog #sidebar-admin-submit{background:linear-gradient(180deg,var(--admin-navy-light),var(--admin-navy));color:#fff;border:1px solid #0f2238}
 html body.game-app.game-navy dialog#sidebar-admin-dialog #sidebar-admin-submit:hover{background:#2b6597;border-color:#2b6597}
 html body.game-app.game-navy dialog#sidebar-admin-dialog :is(#sidebar-admin-cancel,#sidebar-admin-submit):focus-visible{outline:2px solid var(--admin-navy);outline-offset:2px}
+
+/* 4 Dec 2026: godzina Entendy małymi cyframi pod datą w zegarze gry */
+#game-entenda-clock{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.15}
+#game-entenda-clock .game-clock-date{display:block}
+#game-entenda-clock .game-clock-hour{display:block;font-size:.72em;font-weight:600;opacity:.85;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#game-entenda-clock .game-clock-hour:empty{display:none}
