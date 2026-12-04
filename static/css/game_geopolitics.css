@@ -14,13 +14,13 @@
 html body.game-app.game-navy.game-civic .game-shell:has(.game-sidebar)>.geo-path-bar{grid-column:1/-1}
 /* nad lewym paskiem bocznym (z-index 1050) — dymki wychodzą na jego obszar; pod nawigacją (1100) i szufladą paska na telefonie (1200) */
 #geo-path-bar{--geo-orb:44px;position:relative;z-index:1060;background:#122840;border-bottom:1px solid #0b1c2e;color:#e8eff8;min-width:0}
-#geo-path-bar .geo-path-toggle{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 10px;width:100%;max-width:none;min-height:32px;margin:0;padding:5px 16px;
+#geo-path-bar .geo-path-toggle{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 10px;position:relative;width:100%;max-width:none;min-height:32px;margin:0;padding:5px 40px 5px 16px;
   border:0;border-radius:0;background:transparent;box-shadow:none;color:#e8eff8;font-size:12.5px;font-weight:600;letter-spacing:normal;text-transform:none;text-align:left;cursor:pointer}
 #geo-path-bar .geo-path-toggle:hover,#geo-path-bar .geo-path-toggle:focus-visible{background:#ffffff12}
 #geo-path-bar .geo-path-toggle img{width:18px;height:18px;filter:invert(83%) sepia(43%) saturate(700%) hue-rotate(354deg)}
 #geo-path-bar .geo-path-current{color:var(--geo-gold);text-transform:uppercase;letter-spacing:.05em;font-size:11.5px}
 #geo-path-bar .geo-path-warning{color:#ffb4a8;font-size:11.5px;font-weight:400}
-#geo-path-bar .geo-path-arrow{margin-left:auto;transition:transform .2s}
+#geo-path-bar .geo-path-arrow{position:absolute;right:16px;top:50%;margin:-.6em 0 0;line-height:1.2;transition:transform .2s}
 #geo-path-bar .geo-path-toggle[aria-expanded="true"] .geo-path-arrow{transform:rotate(180deg)}
 #geo-path-bar .geo-path-body{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:2px;padding:0 4px;background:linear-gradient(180deg,#122840,#0d2034)}
 #geo-path-bar .geo-path-body[hidden]{display:none}
@@ -65,7 +65,8 @@ html body.game-app.game-navy.game-civic .game-shell:has(.game-sidebar)>.geo-path
 .geo-mini li.is-ok .geo-mini-orb,.geo-promotion-list .geo-mini-orb{background:radial-gradient(circle at 32% 28%,#fff3c4,var(--geo-gold) 50%,var(--geo-gold-deep));border-color:#c98a12;box-shadow:0 0 6px #f2c14eaa}
 .geo-mini li.is-missing{color:#5b6670}
 @media(max-width:900px){
-  #geo-path-bar .geo-path-toggle{padding:6px 12px;font-size:12px}
+  #geo-path-bar .geo-path-toggle{padding:6px 34px 6px 12px;font-size:12px}
+  #geo-path-bar .geo-path-arrow{right:12px}
   #geo-path-bar{--geo-orb:38px}
   #geo-path-bar .geo-path{padding:18px 16px 8px}
   #geo-path-bar .geo-step{flex:1 0 104px}
