@@ -128,6 +128,9 @@ def sell_options(ctx,screen,factors):
     warehouse=screen.get('warehouse') or {};t=ctx.traits
     # 22 Nov 2026: oferta bez portu i transportu — towar czeka w magazynie; drogę dostawy wybiera kupujący
     reserve=pricing.consumption(_holdings(ctx),days=60+int(60*t.get('isolationism',50)/100))
+    # 4 Dec 2026: państwo nie sprzedaje surowców potrzebnych do realizacji aktywnych planów (game.paga2.planner.plan_reservations)
+    from game.paga2.planner import plan_reservations
+    for code,amount in plan_reservations(ctx).items():reserve[code]=reserve.get(code,0)+amount
     share=.3+.5*t.get('trade_propensity',50)/100
     cargo={}
     peaceful=ctx.situation.get('level')=='peace' and t.get('militarism',50)<20 and 'defensive_army' not in ctx.priorities[:3]
@@ -158,6 +161,25 @@ def sell_options(ctx,screen,factors):
                    notes=[f'Nadwyżka ponad rezerwę operacyjną; cena {float(price)/1e9:.2f} MLD (wartość {value/1e9:.2f} MLD × {markup:.2f}, w granicach cen gry).',
                           f'Oferta ukryta przed {len(excluded)} państwami (wojna / wrogość).'],
                    payload={'action':'offer','cargo':cargo,'price':str(price),'excluded':excluded,'group':'trade:offer'})]
+
+
+def withdraw_options(ctx,screen):
+    """4 Dec 2026: własna oferta sprzedaży surowca, którego państwo potrzebuje do aktywnego planu, a którego w magazynie (poza ofertą)
+    jest mniej niż wymaga plan — wycofanie oferty (towar wraca do magazynu). Odpowiedzi na zapotrzebowania pomija (inny tryb)."""
+    from game.paga2.planner import plan_reservations
+    needed=plan_reservations(ctx)
+    if not needed:return []
+    warehouse=screen.get('warehouse') or {};options=[]
+    for offer in screen.get('offers') or []:
+        if not offer.get('own') or offer.get('demandId') or not offer.get('cargo'):continue
+        codes=[code for code in offer['cargo'] if needed.get(code,0)>int((warehouse.get(code) or {}).get('available') or 0)]
+        if not codes:continue
+        options.append(Option(key=f'trade:withdraw:{offer["id"]}',domain='trade',action='TRADE_CANCEL',
+                              label=f'Wycofanie oferty #{offer["id"]} — surowiec potrzebny do planu ('+', '.join(LABELS.get(c,c) for c in codes)+')',
+                              effects={'production':.8,'trade':-.2},traits={'trade_propensity':-.2},base=5.0,
+                              notes=['Aktywny plan potrzebuje: '+', '.join(f'{needed[c]} {LABELS.get(c,c)} (w magazynie {int((warehouse.get(c) or {}).get("available") or 0)})' for c in codes)+'.'],
+                              payload={'action':'cancel','offer_id':offer['id'],'group':f'trade:reprice:{offer["id"]}','required':True}))
+    return options
 
 
 def reprice_options(ctx,screen):
@@ -199,6 +221,8 @@ def buy_options(ctx,screen,factors):
     h=_holdings(ctx);t=ctx.traits
     need={code:max(0,amount-h.stock.get(code,0)) for code,amount in pricing.consumption(h).items()}
     for resource in planned_acquisitions(ctx):need[resource]=max(need.get(resource,0),10)
+    from game.paga2.planner import planned_quantities   # 4 Dec 2026: ilość z etapu planu (np. brakujące materiały portu lotniczego)
+    for resource,quantity in planned_quantities(ctx).items():need[resource]=max(need.get(resource,0),quantity)
     need={k:v for k,v in need.items() if v>0}
     if not need:return []
     # 22 Nov 2026: droga dostawy wybierana przez grę przy zakupie ('auto' — najtańsza dostępna: kolej, morze, powietrze);
@@ -252,7 +276,8 @@ def propose(ctx):
     if not screen:return []
     factors=pricing.market_factors(screen.get('offers'))
     from game.paga2.demands import propose as demand_options   # 4 Dec 2026 (ZEUS-GAME-0005 / WYM0040): zapotrzebowania
-    return policy_options(ctx,screen)+sell_options(ctx,screen,factors)+reprice_options(ctx,screen)+buy_options(ctx,screen,factors)+demand_options(ctx,screen,factors)
+    withdraw=withdraw_options(ctx,screen);withdrawn={o.payload['offer_id'] for o in withdraw}
+    return policy_options(ctx,screen)+sell_options(ctx,screen,factors)+withdraw+[o for o in reprice_options(ctx,screen) if o.payload['offer_id'] not in withdrawn]+buy_options(ctx,screen,factors)+demand_options(ctx,screen,factors)
 
 
 def execute(ctx,option):

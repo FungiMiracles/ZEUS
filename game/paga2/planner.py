@@ -323,10 +323,111 @@ def factory(plan,kind,h,*,top=True,level_no=1):
     return ready
 
 
+AIRPORT_GOAL='tech:air_transport'
+
+
+def material_label(code):return RESOURCE_LABELS.get(code) or GOODS.get(code,(code,))[0]
+
+
+def airport_materials(plan,h):
+    """4 Dec 2026: plan „Transport lotniczy” nie kończy się na technologii — dopóki państwo nie ma portu lotniczego (także w budowie),
+    obejmuje materiały budowy (game.airports.MATERIALS): kopalnię surowca przy własnym złożu, zakup brakującej ilości w handlu
+    (etap nieblokujący, realizuje go handel PAGA2) i oczekiwanie na komplet. Z kompletem — budowa przez adapter lotnisk.
+    Wcześniej plan był zamykany po opracowaniu technologii, a adapter lotnisk bez materiałów po cichu nic nie proponował
+    (PREPROD 4 Dec 2026: 10 państw z technologią, 0 lotnisk; kamień i żelazo były sprzedawane jako nadwyżka)."""
+    if getattr(h,'airports',None) is None or h.airports:return   # brak danych (testy) albo port lotniczy już jest
+    from game.airports import MATERIALS
+    short={}
+    for code,need in MATERIALS.items():
+        have=int(h.stock.get(code,0))
+        if have>=need:continue
+        short[code]=need-have
+        if code in MINE_RULES and h.deposit_regions(code) and not h.has_mine(code):mine(plan,code,h,required=False)
+        plan.add(step(f'buy:{code}:airport','acquire',f'Zakup surowca „{material_label(code)}” w handlu — materiał na port lotniczy (brakuje {need-have})',
+                      'external',{'resource':code,'quantity':need-have,'purpose':'airport'}))
+    if short:
+        plan.add(step('airport:materials','materials','Materiały na port lotniczy — brakuje: '+', '.join(f'{q} {material_label(c)}' for c,q in short.items()),
+                      'blocked',{'materials':short},'Gromadzenie materiałów (wydobycie i zakup w handlu).'))
+    else:
+        plan.add(step('airport:build','build_airport','Budowa portu lotniczego','blocked',{},
+                      'Materiały zgromadzone — budowę zleca adapter lotnisk (energia, środki i opłacalność).'))
+
+
+def gathering(evaluation,h):
+    """4 Dec 2026: gromadzenie materiałów na port lotniczy postępuje, gdy brakujący surowiec wydobywa własna kopalnia (bez tego
+    plan liczy przebiegi bez postępu i zostaje porzucony — sam zakup w handlu nie jest gwarantowany)."""
+    for s in evaluation.steps:
+        if s['kind']=='materials':
+            return any(code in MINE_RULES and h.mine_ready(code) for code in s['params'].get('materials',{}))
+    return False
+
+
+PLAN_RESERVE_DAYS=60   # zapas surowców wejściowych fabryk i paliwa elektrowni budowanych w ramach aktywnych planów
+
+
+def step_needs(item):
+    """{surowiec: ilość} potrzebna do realizacji etapu planu (4 Dec 2026, ogólna zasada: nie sprzedaje się surowców potrzebnych planom)."""
+    params=item.get('params') or {};kind=item.get('kind')
+    if kind=='build_factory' and params.get('kind') in FACTORIES:
+        levels=FACTORIES[params['kind']]['levels'];rule=levels[min(len(levels),max(1,int(params.get('level') or 1)))-1]
+        cycles=PLAN_RESERVE_DAYS/(30.0 if rule['days']=='month' else float(rule['days']))
+        return {code:int(math.ceil(amount*cycles)) for code,amount in rule['inputs'].items()}
+    if kind=='build_power' and params.get('kind') in POWER_PLANTS and POWER_PLANTS[params['kind']]['fuel']:
+        rule=POWER_PLANTS[params['kind']];return {rule['fuel']:int(rule['amounts'][0]*PLAN_RESERVE_DAYS)}
+    if kind in ('materials','build_airport'):
+        from game.airports import MATERIALS
+        return dict(MATERIALS)
+    if kind=='acquire' and params.get('resource') and params.get('purpose')!='airport':
+        return {params['resource']:int(params.get('quantity') or 10)}
+    return {}
+
+
+def active_plan_steps(ctx):
+    """Etapy aktywnych planów państwa (ostatnie wyliczenie planera) — czytane raz na przebieg."""
+    if getattr(ctx,'_plan_steps',None) is None:
+        steps=[]
+        try:
+            from game.paga2.models import table_ready
+            with Session(db.engine) as session:
+                if table_ready(session,Paga2Plan):
+                    for row in session.scalars(select(Paga2Plan).where(Paga2Plan.country_id==ctx.country_id,Paga2Plan.status=='ACTIVE').order_by(Paga2Plan.id)):
+                        steps.append((row.id,list(row.steps or [])))
+        except Exception:
+            steps=[]
+        ctx._plan_steps=steps
+    return ctx._plan_steps
+
+
+def plan_reservations(ctx):
+    """{surowiec: ilość}, której państwo nie sprzedaje, bo potrzebuje jej do realizacji aktywnych planów (etapy niezakończone):
+    wejścia budowanych fabryk i paliwo elektrowni na PLAN_RESERVE_DAYS dni, surowce do zakupu oraz materiały portu lotniczego.
+    W obrębie planu — największa potrzeba danego surowca; plany sumują się."""
+    total={}
+    for _,steps in active_plan_steps(ctx):
+        own={}
+        for item in steps:
+            if item.get('status')=='done':continue
+            for code,amount in step_needs(item).items():own[code]=max(own.get(code,0),amount)
+        for code,amount in own.items():total[code]=total.get(code,0)+amount
+    return total
+
+
+def planned_quantities(ctx):
+    """{surowiec: ilość do kupienia} z etapów „zakup w handlu” aktywnych planów (bez podanej ilości — 10 jednostek)."""
+    result={}
+    for _,steps in active_plan_steps(ctx):
+        for item in steps:
+            if item.get('kind')=='acquire' and (item.get('params') or {}).get('resource'):
+                code=item['params']['resource'];result[code]=max(result.get(code,0),int(item['params'].get('quantity') or 10))
+    return result
+
+
 def decompose(goal,h):
     plan=Plan();plan.points={'left':h.points}
     kind,_,code=goal.partition(':')
-    if kind=='tech':research(plan,code,h,plan.points)
+    if kind=='tech':
+        research(plan,code,h,plan.points)
+        if goal==AIRPORT_GOAL and not plan.impossible:airport_materials(plan,h)
     elif kind=='factory':
         code,level=factory_goal(code)
         factory(plan,code,h,level_no=level)
@@ -441,7 +542,7 @@ def propose(ctx):
             if evaluation.impossible:row.status='IMPOSSIBLE';row.reason=evaluation.impossible;row.finished_at=now;continue
             if evaluation.done():row.status='DONE';row.reason='Cel osiągnięty.';row.finished_at=now;continue
             item=evaluation.next()
-            if researching(evaluation):row.idle_cycles=0   # 29 Nov 2026: trwa rozwój technologii — plan postępuje
+            if researching(evaluation) or gathering(evaluation,h):row.idle_cycles=0   # 29 Nov 2026: trwa rozwój technologii — plan postępuje; 4 Dec 2026: wydobycie materiałów
             else:row.idle_cycles+=1  # zerowane po wykonaniu etapu (execute)
             if item is None:
                 row.reason='Oczekiwanie: '+'; '.join(s['reason'] or s['label'] for s in evaluation.steps if s['status']=='blocked')[:500]

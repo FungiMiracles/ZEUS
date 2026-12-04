@@ -41,6 +41,14 @@ class Holdings:
             self.energy={'production':float(balance['production']),'demand':float(balance['demand'])}
         except Exception:self.energy={'production':0.0,'demand':0.0}
         self.objects=self._objects(session)
+        # 4 Dec 2026: porty lotnicze państwa (także w budowie) — plan „Transport lotniczy” obejmuje materiały, dopóki nie ma żadnego
+        self.airports=None
+        try:
+            from sqlalchemy import func,inspect
+            from game.airport_models import Airport
+            if inspect(session.connection()).has_table(Airport.__tablename__):
+                self.airports=int(session.scalar(select(func.count(Airport.id)).where(Airport.panstwo_id.in_(scope),Airport.removed_at.is_(None))) or 0)
+        except Exception:self.airports=None
 
     def _objects(self,session):
         """Punkty wszystkich własnych obiektów na mapie (do unikania kolizji przestrzennych)."""

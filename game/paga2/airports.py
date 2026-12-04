@@ -79,9 +79,54 @@ def build_options(ctx, screen):
                             'fast_payback': payback is not None and payback <= FAST_PAYBACK_CYCLES})]
 
 
+def blocked_reason(ctx, screen):
+    """4 Dec 2026: dlaczego PAGA2 nie zleca budowy portu lotniczego, choć ma technologię i miejsce na kolejne lotnisko
+    (None — nie dotyczy). Wcześniej adapter w takiej sytuacji po cichu nic nie proponował, więc w decyzjach nie było śladu."""
+    airports = screen.get('airports') or []
+    most = MAX_AIRPORTS + (1 if ctx.traits.get('trade_propensity', 50) >= 75 else -1 if ctx.traits.get('trade_propensity', 50) <= 25 else 0)
+    if not screen.get('available') or len(airports) >= most or any(not a.get('completed') for a in airports):
+        return None
+    city = candidate(screen)
+    if city is None:
+        return 'Brak miasta, w którym można zbudować port lotniczy.'
+    reasons = []
+    short = [f'{int(m.get("need") or 0) - int(m.get("have") or 0)} {str(m.get("label") or m.get("code")).lower()}'
+             for m in screen.get('materials') or [] if int(m.get('have') or 0) < int(m.get('need') or 0)]
+    if short:
+        reasons.append('brakuje materiałów: ' + ', '.join(short))
+    cost = float(city.get('cost') or 0)
+    available = ctx.available('infrastructure')
+    if cost > available * .6:
+        reasons.append(f'koszt {cost / 1e9:.2f} MLD przekracza 60% wolnych środków infrastruktury ({available / 1e9:.2f} MLD)')
+    elif not short:
+        others = max(0, int(screen.get('worldAirports') or 0) - sum(1 for a in airports if a.get('operational')))
+        if others == 0 and cost > available * FIRST_AIRPORT_SHARE * trade_factor(ctx):
+            reasons.append(f'pierwszy port lotniczy na świecie — koszt {cost / 1e9:.2f} MLD przekracza {FIRST_AIRPORT_SHARE * trade_factor(ctx):.0%} środków infrastruktury')
+        elif others:
+            reasons.append('zwrot kosztu z połączeń trwałby zbyt długo')
+    return (f'Port lotniczy w mieście {city["name"]}: ' + '; '.join(reasons) + '.') if reasons else None
+
+
+def blocked_option(ctx, screen):
+    reason = blocked_reason(ctx, screen)
+    if reason is None:
+        return []
+    city = candidate(screen) or {'id': 0, 'name': '—', 'cost': '0'}
+    return [Option(key=f'airport:build:{city["id"]}', domain='economy', action='AIRPORT_BUILD', label=f'Port lotniczy w mieście {city["name"]}',
+                   effects={'infrastructure': .9, 'trade': .5}, cost=float(city.get('cost') or 0), sector='infrastructure', base=0.0,
+                   notes=[reason], payload={'city_id': city['id'], 'expected_cost': city.get('cost'), 'group': 'airport:build', 'unmet': reason})]
+
+
+def check(ctx, option):
+    """Opcja diagnostyczna (warunki budowy niespełnione) — zapisana w decyzji z powodem, nigdy niewykonywana."""
+    return option.payload.get('unmet')
+
+
 def propose(ctx):
     screen = airport_screen(ctx)
-    return build_options(ctx, screen) if screen else []
+    if not screen:
+        return []
+    return build_options(ctx, screen) or blocked_option(ctx, screen)
 
 
 def execute(ctx, option):
@@ -96,4 +141,4 @@ def execute(ctx, option):
     return result(status, data)
 
 
-ADAPTER = register(Adapter(name='airports', modes=('CYCLIC',), propose=propose, execute=execute))
+ADAPTER = register(Adapter(name='airports', modes=('CYCLIC',), propose=propose, execute=execute, check=check))

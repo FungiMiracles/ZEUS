@@ -43,6 +43,9 @@ def needs(ctx):
     planned = planned_acquisitions(ctx)
     for resource in planned:
         need[resource] = max(need.get(resource, 0), 10)
+    from game.paga2.planner import planned_quantities   # 4 Dec 2026: ilość z etapu planu (np. materiały portu lotniczego)
+    for resource, quantity in planned_quantities(ctx).items():
+        need[resource] = max(need.get(resource, 0), quantity)
     return {k: v for k, v in need.items() if v > 0}, planned
 
 
@@ -114,12 +117,15 @@ def respond_options(ctx, screen, factors, need, planned):
     gap = plan_money_gap(ctx, reserve)
     peaceful = ctx.situation.get('level') == 'peace' and t.get('militarism', 50) < 20 and 'defensive_army' not in ctx.priorities[:3]
     avoid = unfriendly(ctx)
+    from game.paga2.planner import plan_reservations
+    reserved = plan_reservations(ctx)
     options = []
     for demand in screen.get('demands') or []:
         if demand.get('own') or demand.get('myResponse') or demand.get('problem') or demand.get('countryId') in avoid:
             continue
         code = demand['code']
-        available = int((warehouse.get(code) or {}).get('available') or 0)
+        # 4 Dec 2026: bez ilości potrzebnej do realizacji aktywnych planów (game.paga2.planner.plan_reservations)
+        available = int((warehouse.get(code) or {}).get('available') or 0) - reserved.get(code, 0)
         if available <= 0 or code in planned:
             continue
         if military(code):

@@ -309,6 +309,18 @@ class Paga2DemandTests(DemandFixture):
              patch('game.paga2.trade.unfriendly', return_value=set()), patch('game.paga2.demands.plan_money_gap', return_value=0.0):
             self.assertEqual(demands.propose(self.paga(), screen, {}), [])   # towar potrzebny — bez oferty
 
+    def test_paga2_does_not_answer_demand_with_goods_needed_by_active_plan(self):
+        # 4 Dec 2026: odpowiedź na zapotrzebowanie tylko z ilości ponad potrzeby aktywnych planów
+        from game.paga2 import demands
+        screen = {'demands': [{'id': 7, 'own': False, 'code': 'kamien', 'remaining': 500, 'countryId': 2, 'country': 'B', 'myResponse': None, 'problem': None}],
+                  'offers': [], 'reserve': '0', 'warehouse': {'kamien': {'available': 1500}}}
+        ctx = self.paga()
+        ctx._plan_steps = [(1, [{'key': 'airport:build', 'kind': 'build_airport', 'status': 'blocked', 'params': {}}])]
+        with patch('game.paga2.demands.needs', return_value=({}, set())), patch('game.paga2.planner._holdings', return_value=self.holdings()), \
+             patch('game.paga2.trade.unfriendly', return_value=set()), patch('game.paga2.demands.plan_money_gap', return_value=0.0):
+            options = demands.propose(ctx, screen, {})
+        self.assertEqual([(o.action, o.payload['quantity']) for o in options], [('TRADE_DEMAND_OFFER', 100)])
+
     def test_paga2_accepts_fair_and_rejects_expensive_responses(self):
         from game.paga2 import demands, pricing
         value = pricing.cargo_value({'wegiel_kamienny': 5}, {})

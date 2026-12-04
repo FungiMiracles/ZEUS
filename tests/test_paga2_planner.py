@@ -188,6 +188,52 @@ class DecompositionTests(unittest.TestCase):
         self.assertEqual(plan.next()['params']['regions'],[7])
 
 
+class AirportMaterialsTests(unittest.TestCase):
+    """4 Dec 2026: plan „Transport lotniczy” obejmuje materiały portu lotniczego, dopóki państwo go nie ma."""
+    def holdings(self,stock=None,airports=0,**extra):
+        h=FakeHoldings(stock=stock,**extra)
+        h.nodes={k:TECHNOLOGIES[k]['cost'] for k in TECHNOLOGIES}   # wszystkie technologie (transport lotniczy, wydobycie)
+        h.airports=airports;return h
+
+    def test_missing_materials_keep_plan_active_with_mine_and_purchase(self):
+        h=self.holdings(stock={'kamien':400,'chip_simple':5},deposits={'kamien':[1]})
+        plan=planner.decompose('tech:air_transport',h)
+        steps={s['key']:s for s in plan.steps}
+        self.assertEqual(steps['mine:kamien']['status'],'ready')                       # złoże kamienia — kopalnia
+        self.assertEqual(steps['buy:kamien:airport']['params'],{'resource':'kamien','quantity':1000,'purpose':'airport'})
+        self.assertEqual(steps['buy:zelazo:airport']['params']['quantity'],200)         # żelazo bez złoża — tylko zakup
+        self.assertNotIn('buy:chip_simple:airport',steps)                                # chipów wystarcza
+        self.assertEqual(steps['airport:materials']['params']['materials'],{'kamien':1000,'zelazo':200})
+        self.assertFalse(plan.done());self.assertEqual(plan.next()['key'],'mine:kamien')
+
+    def test_complete_materials_wait_for_airport_and_existing_airport_closes_plan(self):
+        full={'kamien':1400,'zelazo':200,'chip_simple':5}
+        plan=planner.decompose('tech:air_transport',self.holdings(stock=full))
+        self.assertEqual(plan.steps[-1]['key'],'airport:build');self.assertFalse(plan.done())
+        self.assertTrue(planner.decompose('tech:air_transport',self.holdings(stock={},airports=1)).done())
+        h=self.holdings(stock={});del h.airports   # brak danych o lotniskach — zachowanie jak dotąd
+        self.assertTrue(planner.decompose('tech:air_transport',h).done())
+
+    def test_gathering_from_own_mine_counts_as_progress(self):
+        h=self.holdings(stock={},mines=('kamien',));plan=planner.decompose('tech:air_transport',h)
+        self.assertTrue(planner.gathering(plan,h))
+        h=self.holdings(stock={});self.assertFalse(planner.gathering(planner.decompose('tech:air_transport',h),h))
+
+    def test_plan_reservations_cover_factory_inputs_fuel_purchases_and_airport(self):
+        from types import SimpleNamespace
+        steps=[{'key':'factory:tanks','kind':'build_factory','status':'blocked','params':{'kind':'tanks','level':1}},
+               {'key':'buy:ropa_naftowa','kind':'acquire','status':'external','params':{'resource':'ropa_naftowa'}},
+               {'key':'tech:x','kind':'research','status':'done','params':{}}]
+        airport=[{'key':'buy:kamien:airport','kind':'acquire','status':'external','params':{'resource':'kamien','quantity':1000,'purpose':'airport'}},
+                 {'key':'airport:materials','kind':'materials','status':'blocked','params':{'materials':{'kamien':1000}}}]
+        ctx=SimpleNamespace(_plan_steps=[(1,steps),(2,airport)])
+        reserved=planner.plan_reservations(ctx)
+        self.assertEqual(reserved['zelazo'],86+200)                  # czołgi: 10 żelaza na 7 dni przez 60 dni (zaokr. w górę) + materiał lotniska
+        self.assertEqual(reserved['ropa_naftowa'],43)                # większa z potrzeb planu (wejście fabryki 5/7 dni × 60 > zakup 10)
+        self.assertEqual(reserved['kamien'],1400)
+        self.assertEqual(planner.planned_quantities(ctx),{'ropa_naftowa':10,'kamien':1000})
+
+
 class LocationTests(unittest.TestCase):
     SQUARE={'type':'Polygon','coordinates':[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}
     def features(self,path):return [{'properties':{'region_id':1},'geometry':self.SQUARE}]

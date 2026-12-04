@@ -290,6 +290,34 @@ class Paga2AirportTests(unittest.TestCase):
         self.assertEqual(build_options(self.ctx(), self.screen(airports=[{'completed': False}])), [])
         self.assertEqual(build_options(self.ctx(), self.screen(available=False)), [])
 
+    def test_unmet_conditions_are_logged_as_blocked_option(self):
+        # 4 Dec 2026: zamiast cichego braku opcji — opcja diagnostyczna z powodem (adapter.check), nigdy niewykonywana
+        from game.paga2 import airports as adapter
+        ctx = self.ctx()
+        ctx.traits = {'fiscal_conservatism': 50, 'trade_propensity': 50}
+        screen = self.screen(materials=[{'code': 'kamien', 'label': 'Kamień', 'need': 1400, 'have': 145}, {'code': 'zelazo', 'label': 'Żelazo', 'need': 200, 'have': 200}])
+        with patch('game.paga2.airports.airport_screen', return_value=screen):
+            [option] = adapter.propose(ctx)
+        self.assertEqual(option.action, 'AIRPORT_BUILD')
+        self.assertEqual(adapter.check(ctx, option), 'Port lotniczy w mieście A: brakuje materiałów: 1255 kamień.')
+        self.assertIn('koszt 0.80 MLD przekracza 60%', adapter.blocked_reason(NS(traits={}, available=lambda sector: 1e9), self.screen()))
+        self.assertIsNone(adapter.blocked_reason(ctx, self.screen(airports=[{'completed': False}])))   # budowa w toku — nie dotyczy
+        self.assertIsNone(adapter.blocked_reason(ctx, self.screen(available=False)))
+
+    def test_sell_and_withdraw_respect_active_plan_needs(self):
+        # 4 Dec 2026: państwo nie sprzedaje surowców potrzebnych do realizacji aktywnego planu i wycofuje takie oferty
+        from game.paga2 import trade
+        ctx = NS(country_id=1, traits={'trade_propensity': 100, 'isolationism': 0, 'militarism': 50, 'ambition': 50}, situation={'level': 'peace'},
+                 priorities=['trade'], _plan_steps=[(1, [{'key': 'airport:materials', 'kind': 'materials', 'status': 'blocked', 'params': {}}])])
+        screen = {'warehouse': {'kamien': {'available': 2400}, 'zelazo': {'available': 150}}, 'offers': []}
+        with patch('game.paga2.planner._holdings', return_value=NS(stock={})), patch('game.paga2.trade.pricing.consumption', return_value={}), \
+             patch('game.paga2.trade.unfriendly', return_value=set()):
+            options = trade.sell_options(ctx, screen, {})
+        self.assertEqual([o.payload['cargo'] for o in options], [{'kamien': 800}])   # nadwyżka ponad 1400 (1000) × skłonność 0,8; żelaza (150 < 200) — nic
+        screen['offers'] = [{'id': 9, 'own': True, 'cargo': {'zelazo': 40}, 'price': '1'}, {'id': 10, 'own': True, 'cargo': {'kamien': 50}, 'price': '1'}]
+        withdraw = trade.withdraw_options(ctx, screen)
+        self.assertEqual([(o.action, o.payload['action'], o.payload['offer_id']) for o in withdraw], [('TRADE_CANCEL', 'cancel', 9)])
+
     def test_buys_offer_and_lets_the_game_choose_delivery(self):
         # 22 Nov 2026: PAGA2 kupuje z drogą dostawy 'auto' — gra wybiera najtańszą dostępną (kolej, morze, powietrze).
         from game.paga2 import trade
