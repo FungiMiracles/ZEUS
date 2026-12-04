@@ -50,6 +50,12 @@ def request_loan(user_id,data):
             from game.diplomacy_service import npc_eligible
             active=True if npc_eligible(session,lender) else None
         if lender==borrower or controller_id(session,lender)!=lender or active is None:raise FinanceError('Wybierz inne państwo zarządzane przez aktywnego gracza.')
+        # 4 Dec 2026: państwo anektowane (utrata suwerenności, game.sovereignty) nie udziela ani nie zaciąga pożyczek —
+        # konto jego gracza zostaje aktywne, a rekord WIKI suwerenny, więc powyższe warunki tego nie wykluczają
+        from game.lost_independence import lost_ids
+        lost=lost_ids(session)
+        if lender in lost:raise FinanceError('To państwo utraciło suwerenność i nie może udzielić pożyczki. Wybierz inne państwo.')
+        if borrower in lost:raise FinanceError('Twoje państwo utraciło suwerenność i nie może zaciągać pożyczek.')
         loan=StateLoan(borrower_id=borrower,lender_id=lender,requested_by=user_id,amount=amount,request_id=key,status='pending')
         session.add(loan);session.flush()
         name=session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==borrower))
@@ -73,6 +79,9 @@ def settle_loan(user_id,data):
         final={'accept':'accepted','reject':'rejected','cancel':'cancelled','repay':'repaid'}[action]
         if loan.status==final or action=='accept' and loan.status=='repaid':return loan.id
         if loan.status!=('accepted' if action=='repay' else 'pending'):raise FinanceConflict('Stan pożyczki zmienił się. Odśwież listę.')
+        if action=='accept':   # 4 Dec 2026: wniosek z udziałem państwa anektowanego czeka już tylko na anulowanie (game.lost_independence)
+            from game.lost_independence import lost_ids
+            if lost_ids(session)&{loan.borrower_id,loan.lender_id}:raise FinanceConflict('Strona tej pożyczki utraciła suwerenność — wniosku nie można przyjąć. Odśwież listę.')
         if action in ('reject','cancel'):
             loan.status=final;loan.resolved_at=utc_now()
             notify(session,loan.borrower_id if action=='reject' else loan.lender_id,f'Wniosek #{id} na {loan.amount} ROI został '+('odrzucony.' if action=='reject' else 'wycofany.'));return id
@@ -119,7 +128,9 @@ def loan_state(session,country_id):
     items=[]
     for loan in session.scalars(select(StateLoan).where(or_(StateLoan.borrower_id==country_id,StateLoan.lender_id==country_id)).order_by(StateLoan.id.desc()).limit(200)):
         items.append({'id':loan.id,'borrowerId':loan.borrower_id,'lenderId':loan.lender_id,'borrower':names.get(loan.borrower_id,''),'lender':names.get(loan.lender_id,''),'amount':str(loan.amount),'status':loan.status,'ownRequest':loan.borrower_id==country_id,'gap':str(max(Decimal(0),loan.amount-reserve)),'createdAt':loan.created_at.isoformat()+'Z'})
-    return {'countryId':country_id,'reserve':str(reserve),'loans':items,'fundingOptions':options,'countries':{str(id):name for id,name in names.items() if id!=country_id and id in active and controller_id(session,id)==id}}
+    from game.lost_independence import lost_ids
+    lost=lost_ids(session)   # 4 Dec 2026: bez państw anektowanych (lista wyboru gracza i kandydaci PAGA2 — game.paga2.finance.loan_options)
+    return {'countryId':country_id,'reserve':str(reserve),'loans':items,'fundingOptions':options,'countries':{str(id):name for id,name in names.items() if id!=country_id and id in active and id not in lost and controller_id(session,id)==id}}
 
 
 @loans_bp.get('/stan')

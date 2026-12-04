@@ -70,6 +70,25 @@ class LoanTests(MilitaryFixture):
         self.assertEqual(self.balances(),[100,200]);self.assertEqual(db.session.query(BudgetTransfer).count(),0)
         self.assertEqual(db.session.query(LoanMovement).count(),0)
 
+    def lose(self,country):
+        from game.land_war_models import SovereigntyLoss
+        SovereigntyLoss.__table__.create(db.engine,checkfirst=True)
+        db.session.add(SovereigntyLoss(panstwo_id=country,annexed_by=3,capital_region_id=1,occupation_id=None,transferred={},lost_at=NOW));db.session.commit()
+
+    def test_annexed_country_neither_lends_nor_borrows(self):
+        # 4 Dec 2026: państwo, które utraciło suwerenność, nie jest na liście pożyczkodawców i nie przyjmuje wniosków
+        from game.loans import loan_state
+        skip=patch('game.loans.period_key',return_value=None);skip.start();self.addCleanup(skip.stop)   # bez sektorów budżetu (brak tabeli kategorii w teście)
+        self.assertIn('2',loan_state(db.session,1)['countries'])
+        pending=self.loan('50')
+        self.lose(2)
+        self.assertNotIn('2',loan_state(db.session,1)['countries'])
+        with self.assertRaisesRegex(FinanceError,'utraciło suwerenność'):self.loan('50')
+        with self.assertRaisesRegex(FinanceError,'utraciło suwerenność'):settle_loan(2,{'action':'accept','loan_id':pending})
+        with self.assertRaisesRegex(FinanceError,'Twoje państwo utraciło suwerenność'):request_loan(2,{'lender_id':1,'amount':'10','request_id':str(uuid4())})
+        self.assertEqual(self.balances(),[100,200]);self.assertEqual(db.session.query(StateLoan).count(),1)
+        self.assertEqual(db.session.query(LoanMovement).count(),0)
+
     def test_prebudget_borrower_and_csrf(self):
         id=request_loan(3,{'lender_id':2,'amount':'50','request_id':str(uuid4())})
         settle_loan(2,{'action':'accept','loan_id':id});db.session.expire_all()
