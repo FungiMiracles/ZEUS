@@ -73,9 +73,10 @@ def network_gain(screen, a, b):
     return main_network(edges + [(a, b)], population)[1] - main_network(edges, population)[1]
 
 
-def candidates(ctx, screen):
+def candidates(ctx, screen, first=None):
     """Najludniejsze własne miasta spoza głównej sieci, każde z najbliższym miastem tej sieci (bez sieci — z najbliższym
-    innym własnym miastem); szacunek długości trasy i przyrostu ludności sieci."""
+    innym własnym miastem); szacunek długości trasy i przyrostu ludności sieci. 4 Dec 2026: `first` (miasto magazynu,
+    gdy sieć ma połączenie z zagranicą) jest rozważane zawsze, a jego wycena ma pierwszeństwo."""
     own = [c for c in screen.get('cities') or [] if c.get('own')]
     if len(own) < 2:
         return []
@@ -85,7 +86,9 @@ def candidates(ctx, screen):
     linked = {frozenset((l['cityA'], l['cityB'])) for l in lines}
     km = float(screen.get('kmPerUnit') or 1)
     result_list = []
-    for city in sorted((c for c in own if c['id'] not in core), key=lambda c: -c['population'])[:8]:
+    outside = sorted((c for c in own if c['id'] not in core), key=lambda c: -c['population'])
+    chosen = outside[:8] + [c for c in outside[8:] if c['id'] == first]
+    for city in chosen:
         others = [o for o in own if o['id'] != city['id'] and frozenset((city['id'], o['id'])) not in linked
                   and (not core or o['id'] in core)]
         if not others:
@@ -95,7 +98,7 @@ def candidates(ctx, screen):
         gain = network_gain(screen, city['id'], target['id'])
         if gain <= 0:
             continue
-        result_list.append((gain / max(distance, 1), city, target, gain))
+        result_list.append((float('inf') if city['id'] == first else gain / max(distance, 1), city, target, gain))
     return sorted(result_list, key=lambda item: -item[0])[:CANDIDATES]
 
 
@@ -117,6 +120,41 @@ def trade_bonus(ctx):
 
 ISOLATION_PAYBACK = 2.0   # 4 Dec 2026: państwo bez drogi dostawy akceptuje dwa razy dłuższy zwrot inwestycji w transport
 ISOLATION_BASE = 2.5      # … i podnosi ocenę takich inwestycji
+
+
+TRADE_WINDOW_DAYS = 90    # 4 Dec 2026: okno historii handlu ≈ jeden cykl budżetowy (kwartał)
+FIRST_LINK_SHARE = .3     # pierwsza linia do obcego państwa bez wyliczalnego zwrotu: koszt do 30% środków infrastruktury × skłonność
+FIRST_LINK_PAYBACK = 1.5  # … a ze zwrotem — o 50% dłuższy akceptowany czas zwrotu
+FIRST_LINK_BASE = 1.5     # … i wyższa ocena (handel koleją bez opłat MFW i portowych)
+LINKED_SAVINGS_SHARE = .3 # kolejny sąsiad w sieci: część oszczędności (część dostaw i tak pojedzie koleją)
+
+
+def trade_savings(ctx):
+    """4 Dec 2026: koszty handlu morskiego i lotniczego, których kolej by uniknęła (na cykl) — opłaty MFW (morze 5%,
+    powietrze 8%; kolej 0%) i opłaty portowe zapłacone przez państwo w ostatnich TRADE_WINDOW_DAYS dniach gry:
+    kupujący — MFW i port odbioru, sprzedający — port wysyłki. Zwraca (oszczędność, miasto magazynu). Liczone raz na przebieg."""
+    if getattr(ctx, '_trade_savings', None) is None:
+        try:
+            from datetime import timedelta
+            from decimal import Decimal
+            from sqlalchemy import select, func
+            from sqlalchemy.orm import Session
+            from extensions import db
+            from game.commerce_models import TradeShipment
+            from game.trade_routes import ImfShippingFee
+            from game.warehouse import warehouse_city
+            since = ctx.now - timedelta(days=TRADE_WINDOW_DAYS)
+            with Session(db.engine) as session:
+                recent = (TradeShipment.starts_at >= since, TradeShipment.transport.in_(('sea', 'air')))
+                bought = session.scalar(select(func.coalesce(func.sum(TradeShipment.arrival_fee), 0)).where(TradeShipment.buyer_id == ctx.country_id, *recent))
+                sold = session.scalar(select(func.coalesce(func.sum(TradeShipment.departure_fee), 0)).where(TradeShipment.seller_id == ctx.country_id, *recent))
+                imf = session.scalar(select(func.coalesce(func.sum(ImfShippingFee.amount), 0)).join(TradeShipment, TradeShipment.id == ImfShippingFee.shipment_id)
+                                     .where(ImfShippingFee.buyer_id == ctx.country_id, *recent))
+                ctx._trade_savings = (float(Decimal(bought or 0) + Decimal(sold or 0) + Decimal(imf or 0)), warehouse_city(session, ctx.country_id))
+                session.rollback()
+        except Exception:
+            ctx._trade_savings = (0.0, None)
+    return ctx._trade_savings
 
 
 def cut_off(ctx):
@@ -201,7 +239,10 @@ def build_options(ctx, screen):
     available = ctx.available('infrastructure')
     options = []
     core = main_network(_edges(screen), {c['id']: int(c.get('population') or 0) for c in screen.get('cities') or [] if c.get('own')})[0]
-    for _, city, target, gain in candidates(ctx, screen):
+    # 4 Dec 2026: magazyn poza siecią, która ma już połączenie z zagranicą — linia do magazynu daje handel koleją (oszczędności)
+    savings, warehouse = trade_savings(ctx)
+    link_warehouse = warehouse if (screen.get('networkPartners') and warehouse is not None and warehouse not in core) else None
+    for _, city, target, gain in candidates(ctx, screen, link_warehouse):
         # 20 Nov 2026: od strony sieci — miasto „po drodze” dochodzi do sieci (sieć→B, potem B→A), a nie tworzy oderwanego odcinka
         if target['id'] in core:
             city, target = target, city
@@ -213,6 +254,8 @@ def build_options(ctx, screen):
             continue
         cost = float(quote['cost'])
         income = gdp_pc * 0.01 * gain * float(screen.get('railInfrastructure') or 0) / 100   # jak bonus budżetowy
+        trade_gain = savings if link_warehouse in (city['id'], target['id']) else 0.0
+        income += trade_gain
         payback = cost / income if income else float('inf')
         if payback > limit or cost > available * .6:
             continue
@@ -228,7 +271,9 @@ def build_options(ctx, screen):
                               cost=cost, sector='infrastructure', base=3.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx) + (ISOLATION_BASE if isolated else 0),
                               notes=[f'Koszt {cost/1e9:.2f} MLD ROI, dochody z kolei +{income/1e9:.2f} MLD na cykl, zwrot po {payback:.1f} cyklu(ach).',
                                      f'Skłonność do handlu {ctx.traits.get("trade_propensity", 50)}: limit zwrotu ×{trade:.2f}.']
-                                    + (['Państwo nie ma drogi dostawy towaru — rozwój kolei ma pierwszeństwo.'] if isolated else []),
+                                    + (['Państwo nie ma drogi dostawy towaru — rozwój kolei ma pierwszeństwo.'] if isolated else [])
+                                    + ([f'Linia łączy magazyn z siecią połączoną z zagranicą: handel koleją bez opłat MFW i portowych '
+                                        f'(ok. {trade_gain/1e9:.2f} MLD na cykl, wliczone w dochód).'] if trade_gain else []),
                               payload={'city_a': city['id'], 'city_b': target['id'], 'expected_cost': quote['cost'], 'group': 'rail:build',
                                        'fast_payback': payback <= FAST_PAYBACK_CYCLES}))
     return options
@@ -248,11 +293,16 @@ def international_options(ctx, screen):
         return []
     bonus = float(screen.get('bonus') or 0)
     isolated = cut_off(ctx)   # 4 Dec 2026: bez drogi dostawy linia do sąsiada otwiera handel — także bez własnej sieci
-    if bonus <= 0 and not isolated:
-        return []                     # bez własnej sieci premia za połączenie nic nie daje
     partners = set(screen.get('networkPartners') or [])
+    # 4 Dec 2026: pierwsze kolejowe połączenie z zagranicą — handel koleją jest tańszy (bez opłat MFW i portowych), więc
+    # państwo bez obcego partnera w sieci występuje o linię także bez własnej sieci i bez historii handlu
+    first_link = not partners
+    if bonus <= 0 and not isolated and not first_link:
+        return []                     # bez własnej sieci premia za połączenie nic nie daje
     base_income = bonus / (1 + float(PARTNER_BONUS) * len(partners))
-    gain = base_income * float(PARTNER_BONUS)
+    savings, _ = trade_savings(ctx)
+    trade_gain = savings * (1.0 if first_link else LINKED_SAVINGS_SHARE)
+    gain = base_income * float(PARTNER_BONUS) + trade_gain
     linked = {l.get('partnerId') if l.get('own') else l.get('initiatorId') for l in lines
               if l.get('partnerId') and l.get('status') in ('PENDING', 'ACTIVE')}
     relations = ctx.situation.get('relations', {})
@@ -260,7 +310,7 @@ def international_options(ctx, screen):
     cities = screen.get('cities') or []
     core = set(screen.get('networkCities') or [])
     ours = [c for c in cities if c.get('own') and c['id'] in core]
-    if isolated and not ours:
+    if (isolated or first_link) and not ours:
         ours = [c for c in cities if c.get('own')]
     pairs = []
     # 29 Nov 2026: tylko sąsiedzi, którzy mogą przyjąć współfinansowanie (gracz albo PAGA) — gra odrzuca wnioski do pozostałych
@@ -279,7 +329,7 @@ def international_options(ctx, screen):
             pairs.append((best[0], neighbor, best[1], best[2], relation))
     conservatism = ctx.traits.get('fiscal_conservatism', 50)
     trade = trade_factor(ctx)
-    limit = MAX_PAYBACK_CYCLES * (1.5 - conservatism / 100) * trade
+    limit = MAX_PAYBACK_CYCLES * (1.5 - conservatism / 100) * trade * (FIRST_LINK_PAYBACK if first_link else 1)
     available = ctx.available('infrastructure')
     options = []
     for _, neighbor, city, target, relation in sorted(pairs, key=lambda item: item[0])[:INTERNATIONAL_CANDIDATES]:
@@ -288,7 +338,8 @@ def international_options(ctx, screen):
             continue
         cost = float(((quote.get('shares') or {}).get(str(ctx.country_id)) or {}).get('cost') or quote['cost'])
         payback = cost / gain if gain else float('inf')
-        if (payback > limit and not isolated) or cost > available * .6:
+        affordable_first = first_link and cost <= available * FIRST_LINK_SHARE * trade
+        if (payback > limit and not isolated and not affordable_first) or cost > available * .6:
             continue
         # 30 Nov 2026 (WYM0008): zużycie energii własnego odcinka linii — najpierw energetyka
         own_km = float(((quote.get('shares') or {}).get(str(ctx.country_id)) or {}).get('distanceKm') or quote['distanceKm'])
@@ -302,10 +353,14 @@ def international_options(ctx, screen):
                               effects={'infrastructure': .8, 'trade': .7, 'alliances': .3, 'financial_stability': .3},
                               traits={'trade_propensity': .8, 'solidarity': .3, 'isolationism': -.6, 'industrialism': .3},
                               cost=cost, sector='infrastructure', stance='friendly',
-                              base=2.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx) + (ISOLATION_BASE + 1.0 if isolated else 0),
+                              base=2.0 + max(0.0, (limit - payback) / limit) * 3 + trade_bonus(ctx) + (ISOLATION_BASE + 1.0 if isolated else 0)
+                                   + (FIRST_LINK_BASE if first_link else 0),
                               notes=[f'Nasz udział {cost/1e9:.2f} MLD ROI; połączenie z siecią sąsiada: +{gain/1e9:.2f} MLD dochodów z kolei na cykl '
                                      f'(+{int(PARTNER_BONUS*100)}%), zwrot po {payback:.1f} cyklu(ach). Relacja: {relation}. Budowa po akceptacji sąsiada.']
-                                    + (['Państwo nie ma drogi dostawy towaru — linia do sąsiada otworzy handel koleją.'] if isolated else []),
+                                    + (['Państwo nie ma drogi dostawy towaru — linia do sąsiada otworzy handel koleją.'] if isolated else [])
+                                    + (['Pierwsze kolejowe połączenie z zagranicą: dostawy koleją bez opłat MFW (morze 5%, samolot 8%) i portowych'
+                                        + (f' — ok. {trade_gain/1e9:.2f} MLD na cykl wg handlu z ostatnich {TRADE_WINDOW_DAYS} dni.' if trade_gain else '.')]
+                                       if first_link else [f'Handel koleją: ok. {trade_gain/1e9:.2f} MLD oszczędności na cykl.'] if trade_gain else []),
                               payload={'city_a': city['id'], 'city_b': target['id'], 'expected_cost': quote['cost'], 'group': 'rail:international',
                                        'fast_payback': payback <= FAST_PAYBACK_CYCLES}))
     return options

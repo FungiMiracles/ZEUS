@@ -126,3 +126,16 @@ class Paga2IsolationTests(IsolationFixture):
         self.assertTrue(rail.cut_off(ctx))
         ctx._isolation = ''
         self.assertFalse(rail.cut_off(ctx))
+
+    def test_rail_savings_are_sea_and_air_fees_paid_by_the_country(self):
+        # 4 Dec 2026: dostawa morska — kupujący płaci MFW 5% i port odbioru, sprzedający port wysyłki; kolej tych opłat nie ma
+        from game.paga2.rail import trade_savings
+        from game.trade_service import buy_offer
+        from game.commerce_models import TradeShipment
+        offer_id = create_offer(1, {'request_id': str(uuid4()), 'cargo': {'wegiel_kamienny': 5}, 'price': '1000'})
+        shipment = db.session.get(TradeShipment, buy_offer(2, {'request_id': str(uuid4()), 'offer_id': offer_id, 'delivery': 'sea:102'}))
+        buyer, _ = trade_savings(SimpleNamespace(country_id=2, now=NOW))
+        seller, warehouse = trade_savings(SimpleNamespace(country_id=1, now=NOW))
+        self.assertEqual(buyer, 50.0 + float(shipment.arrival_fee))
+        self.assertEqual((seller, warehouse), (float(shipment.departure_fee), 101))
+        self.assertEqual(trade_savings(SimpleNamespace(country_id=2, now=NOW + timedelta(days=200)))[0], 0.0, 'only the last 90 days')

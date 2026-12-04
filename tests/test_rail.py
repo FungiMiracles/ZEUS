@@ -274,6 +274,52 @@ class Paga2RailTests(unittest.TestCase):
         screen['lines'] = []; screen['cofinanceNeighbors'] = [3]
         self.assertEqual(international_options(ctx, screen), [])
 
+    def international(self, savings=0.0, share_cost='2000000000', partners=(), bonus='0', available=1e10):
+        """4 Dec 2026: państwo bez obcego partnera w sieci (pierwsze połączenie z zagranicą), bez własnej sieci kolejowej."""
+        from game.paga2.rail import international_options
+        cities = [{'id': 1, 'name': 'A', 'own': True, 'countryId': 2, 'population': 5_000_000, 'point': [0, 0]},
+                  {'id': 9, 'name': 'Obce', 'own': False, 'countryId': 1, 'population': 1, 'point': [30, 0]}]
+        screen = {'cities': cities, 'networkCities': [1] if partners else [], 'neighbors': [1], 'lines': [], 'bonus': bonus, 'networkPartners': list(partners),
+                  'countries': {'1': 'Sąsiad'}}
+        ctx = self.ctx(available=available); ctx.traits = {'fiscal_conservatism': 50, 'trade_propensity': 50}
+        ctx.situation = {'relations': {1: {'relation_label': 'Przyjazne'}}, 'at_war': []}
+        ctx.call = lambda path, json=None, **kw: (200, {'partnerId': 1, 'cost': '4000000000', 'distanceKm': '30', 'shares': {'2': {'cost': share_cost}}})
+        with patch('game.paga2.rail.trade_savings', return_value=(savings, None)), patch('game.paga2.rail.cut_off', return_value=False):
+            return international_options(ctx, screen)
+
+    def test_first_foreign_rail_link_is_requested_even_without_own_network(self):
+        # 4 Dec 2026: handel koleją jest tańszy (bez opłat MFW i portowych) — także państwo handlujące przez port buduje kolej
+        [option] = self.international(share_cost='2000000000', available=1e10)   # 2 MLD ≤ 30% z 10 MLD
+        self.assertEqual(option.action, 'RAIL_INTERNATIONAL')
+        self.assertTrue(any('Pierwsze kolejowe połączenie' in note for note in option.notes))
+        self.assertEqual(self.international(share_cost='4000000000', available=1e10), [], 'too expensive without measurable savings')
+
+    def test_sea_and_air_trade_costs_count_as_rail_savings(self):
+        [option] = self.international(savings=1e9, share_cost='4000000000', available=1e10)   # zwrot po 4 cyklach z oszczędności
+        self.assertTrue(option.payload['fast_payback'])
+        self.assertTrue(any('1.00 MLD na cykl' in note for note in option.notes))
+        # z obcym partnerem w sieci liczy się tylko część oszczędności (30%) i zwykły limit zwrotu
+        self.assertTrue(self.international(savings=1e9, share_cost='6000000000', available=1e11))
+        self.assertEqual(self.international(savings=1e9, share_cost='6000000000', partners=[5], bonus='1000000000', available=1e11), [])
+        self.assertTrue(self.international(savings=1e9, share_cost='3000000000', partners=[5], bonus='1000000000', available=1e11))
+
+    def test_line_to_warehouse_outside_foreign_network_counts_trade_savings(self):
+        from game.paga2.rail import build_options
+        cities = [{'id': 1, 'name': 'A', 'own': True, 'population': 5_000_000, 'point': [0, 0]},
+                  {'id': 2, 'name': 'B', 'own': True, 'population': 1_000_000, 'point': [10, 0]},
+                  {'id': 3, 'name': 'Port', 'own': True, 'population': 10_000, 'point': [20, 0]}]
+        lines = [{'cityA': 1, 'cityB': 2, 'status': 'ACTIVE', 'own': True, 'completed': True}]
+        screen = {'kmPerUnit': 1, 'cities': cities, 'lines': lines, 'gdpPerCapita': '100000', 'railInfrastructure': '100', 'networkPartners': [7]}
+        ctx = self.ctx(available=1e15); ctx.traits = {'fiscal_conservatism': 50, 'trade_propensity': 50}
+        ctx.call = lambda path, json=None, **kw: (200, {'path': [[20, 0], [10, 0]], 'partnerId': None, 'cost': '20000000000', 'distanceKm': '10'})
+        with patch('game.paga2.rail.cut_off', return_value=False):
+            with patch('game.paga2.rail.trade_savings', return_value=(0.0, 3)):
+                self.assertEqual(build_options(ctx, screen), [], '10 000 residents: payback far beyond the limit')
+            with patch('game.paga2.rail.trade_savings', return_value=(5e9, 3)):
+                [option] = build_options(ctx, screen)
+        self.assertEqual({option.payload['city_a'], option.payload['city_b']}, {2, 3})
+        self.assertTrue(any('magazyn z siecią połączoną z zagranicą' in note for note in option.notes))
+
     def test_fast_payback_transport_ignores_per_action_limit(self):
         from game.paga2.scoring import Option, check_resources
         ctx = NS(available=lambda sector: 100.0, sector_start=lambda sector: 100.0, limits={'per_action': .5, 'per_run': 1.0}, spent={}, stock=lambda r: 0)
