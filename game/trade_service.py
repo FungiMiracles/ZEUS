@@ -22,7 +22,8 @@ SHIP_SPEED=100
 LAND_SPEED=150   # 18 Nov 2026: transport lądowy między stolicami państw sąsiadujących (km/h Entendy)
 AIR_SPEED=1000   # 20 Nov 2026: samolot towarowy między lotniskami sprzedającego i kupującego (km/h Entendy)
 from game.industry_catalog import GOODS
-CODES={code for code,_ in RESOURCES}|{AMMUNITION}|set(GOODS)
+from game.trade_tech import NUCLEAR
+CODES={code for code,_ in RESOURCES}|{AMMUNITION}|set(GOODS)|{NUCLEAR}   # 4 Dec 2026 (WYM0042): także rakiety z głowicą nuklearną
 
 
 def ports(session):
@@ -188,6 +189,9 @@ def create_offer(user_id,data):
     excluded=sorted({natural(id,'Państwo',1) for id in excluded})
     with Session(db.engine) as session,session.begin():
         country=_country_for_user(session,user_id,lock=False);country_id=country.PANSTWO_ID
+        from game.trade_tech import sale_problem   # 4 Dec 2026 (WYM0042 b): broń nuklearną oferuje tylko hegemon
+        problem=sale_problem(session,country_id,cargo)
+        if problem:raise FinanceError(problem)
         if AMMUNITION in cargo:
             from game.research_service import settle_production
             settle_production(session,country_id,game_now())
@@ -226,6 +230,9 @@ def cancel_offer(user_id,data):
         settle_production(session,country.PANSTWO_ID,game_now())
         for code,quantity in sorted(offer.cargo.items()):change_goods(session,country.PANSTWO_ID,code,quantity)
         offer.status='cancelled'
+        if offer.demand_id is not None:   # 4 Dec 2026 (WYM0039 e): wycofanie oferty złożonej na zapotrzebowanie
+            from game.trade_demands import response_withdrawn
+            response_withdrawn(session,offer)
 
 
 # 13 Nov 2026: oferta niesprzedana przez 14 dni Entendy jest wycofywana (towar wraca do magazynu, sprzedający dostaje powiadomienie).
@@ -234,6 +241,7 @@ OFFER_LIFETIME_DAYS=14
 
 def offer_expires_at(offer):
     from datetime import timedelta
+    if getattr(offer,'demand_id',None) is not None:return None   # oferta na zapotrzebowanie — zamyka się z zapotrzebowaniem
     return offer.created_game_at+timedelta(days=OFFER_LIFETIME_DAYS) if offer.created_game_at else None
 
 
@@ -244,12 +252,9 @@ def expire_offers(session,now=None):
     from game.forum_models import GameNotification
     from game.models import utc_now
     moment=now or game_now();limit=moment-timedelta(days=OFFER_LIFETIME_DAYS)
-    expired=list(session.scalars(select(TradeOffer).where(TradeOffer.status=='open',TradeOffer.created_game_at.is_not(None),TradeOffer.created_game_at<=limit).order_by(TradeOffer.id).with_for_update()))
+    expired=list(session.scalars(select(TradeOffer).where(TradeOffer.status=='open',TradeOffer.demand_id.is_(None),TradeOffer.created_game_at.is_not(None),TradeOffer.created_game_at<=limit).order_by(TradeOffer.id).with_for_update()))
     if not expired:return 0
-    from game.mining_service import RESOURCES as RAW
-    from game.industry_catalog import GOODS
-    names={**{code:label for code,label in RAW},**{code:value[0] for code,value in GOODS.items()},
-           'tanks':'Czołgi','armored':'Wozy opancerzone','fighters':'Myśliwce','drones':'Drony','warships':'Okręty wojenne','submarines':'Okręty podwodne','carriers':'Lotniskowce','launchers':'Wyrzutnie rakiet'}
+    from game.trade_goods import label as goods_label
     settled=set()
     for offer in expired:
         if offer.panstwo_id not in settled and AMMUNITION in offer.cargo:
@@ -259,7 +264,7 @@ def expire_offers(session,now=None):
         offer.status='cancelled'
         owner=country_user_id(session,offer.panstwo_id)
         if owner is not None:
-            goods=', '.join(f'{quantity} × {names.get(code,code)}' for code,quantity in offer.cargo.items())
+            goods=', '.join(f'{quantity} × {goods_label(code)}' for code,quantity in offer.cargo.items())
             session.add(GameNotification(user_id=owner,notification_type='SYSTEM',created_at=utc_now(),
                 system_text=f'Oferta handlowa #{offer.id} ({goods}) nie znalazła kupca przez {OFFER_LIFETIME_DAYS} dni Entendy i została wycofana. Towar wrócił do magazynu.'))
     session.flush()
@@ -313,6 +318,12 @@ def buy_offer(user_id,data):
         expires=offer_expires_at(preview)
         if preview.status=='open' and expires is not None and expires<=game_now():raise FinanceError('Oferta wygasła po 14 dniach Entendy i nie jest już dostępna.')
         if preview.status!='open' or buyer_id in preview.excluded or preview.panstwo_id==buyer_id:raise FinanceError('Oferta nie jest dostępna dla tego państwa.')
+        from game.trade_demands import buyer_problem   # 4 Dec 2026 (WYM0039): oferta na zapotrzebowanie — tylko dla zgłaszającego
+        problem=buyer_problem(session,preview,buyer_id)
+        if problem:raise FinanceError(problem)
+        from game.trade_tech import purchase_problem   # 4 Dec 2026 (WYM0041): zakup tylko z technologią wydobycia / produkcji
+        problem=purchase_problem(session,buyer_id,preview.cargo)
+        if problem:raise FinanceError(problem)
         from game.sanctions import blocking   # 3 Dec 2026 (WYM0033): sankcje gospodarcze — sprzedaż i zakup wybranych towarów
         if blocking(session,preview.panstwo_id,buyer_id,preview.cargo):raise FinanceError('Oferta nie jest dostępna — sankcje gospodarcze obejmują ten towar.')
         if not isinstance(choice,str) or not choice or len(choice)>200:raise FinanceError('Wybierz sposób dostawy.')
@@ -353,7 +364,13 @@ def buy_offer(user_id,data):
             route=route,legs=legs,origin_country_id=departure_owner if mode=='sea' and departure_owner else seller_id,transport=mode,health=100,departure_fee=departure_fee,arrival_fee=arrival_fee,
             source_x=route[0][0],source_y=route[0][1],target_x=route[-1][0],target_y=route[-1][1],distance_km=sum(leg['km'] for leg in legs),
             starts_at=now,arrives_at=arrives,request_id=key)
+        if offer.demand_id is not None:
+            problem=buyer_problem(session,offer,buyer_id,lock=True)
+            if problem:raise FinanceError(problem)
         session.add(shipment);offer.status='sold';session.flush()
+        if offer.demand_id is not None:
+            from game.trade_demands import response_sold
+            response_sold(session,offer,buyer_id)
         changes={id:Decimal(0) for id in involved}
         changes[buyer_id]-=total;changes[controller_id(session,seller_id)]+=price-departure_fee
         if departure_owner is not None:changes[departure_owner]+=departure_fee
@@ -365,8 +382,8 @@ def buy_offer(user_id,data):
             session.add(TradeReserveMovement(panstwo_id=id,budget_id=account.last_budget_id,shipment_id=shipment.id,amount=amount))
         session.add(trade_routes.ImfShippingFee(shipment_id=shipment.id,buyer_id=buyer_id,seller_id=seller_id,transport=mode,rate=Decimal(option['imfRate']),amount=imf_fee))
         from game.forum_models import GameNotification
-        names={**dict(RESOURCES),**{code:label for code,(label,_) in GOODS.items()}};names[AMMUNITION]=AMMUNITION_LABEL
-        goods=', '.join(f"{quantity} {names[code]}" for code,quantity in sorted(offer.cargo.items()))
+        from game.trade_goods import label as goods_label
+        goods=', '.join(f"{quantity} {goods_label(code)}" for code,quantity in sorted(offer.cargo.items()))
         def roi(value):return format(value,',.2f').replace(',',' ').replace('.',',')+' ROI'
         buyer_name=session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==buyer_id))
         message=f"{buyer_name} zakupił/a {goods} za {roi(offer.price)}. Dostawa: {trade_routes.MODE_LABELS[mode].lower()}. Opłata portu wysyłki: {roi(departure_fee)}."
@@ -406,8 +423,8 @@ def notify_delivery(session,shipment):
     from game.paga_ai_actor import country_user_id
     user=country_user_id(session,shipment.buyer_id)
     if user is None:return
-    names={**dict(RESOURCES),**{code:label for code,(label,_) in GOODS.items()}};names[AMMUNITION]=AMMUNITION_LABEL
-    goods=', '.join(f"{quantity} {names.get(code,code)}" for code,quantity in sorted((shipment.cargo or {}).items()))
+    from game.trade_goods import label as goods_label
+    goods=', '.join(f"{quantity} {goods_label(code)}" for code,quantity in sorted((shipment.cargo or {}).items()))
     seller=session.scalar(select(Panstwo.panstwo_nazwa).where(Panstwo.PANSTWO_ID==shipment.seller_id)) or 'nieznanego państwa'
     city=session.scalar(select(Miasto.miasto_nazwa).where(Miasto.miasto_id==shipment.arrival_port_id)) or 'portu docelowego'
     verb=ARRIVAL_VERBS.get(shipment.transport or 'sea','dopłynął')

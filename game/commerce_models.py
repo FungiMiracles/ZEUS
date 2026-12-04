@@ -70,7 +70,30 @@ class TradeOffer(db.Model):
     price_changed_game_at=db.Column(db.DateTime,nullable=True)
     # 20 Nov 2026: 'sea' — port morski wysyłki (port_id); 'air' — własne lotnisko sprzedającego w mieście port_id (game.airports).
     transport=db.Column(db.String(8),nullable=False,default='sea',server_default='sea')
+    # 4 Dec 2026 (ZEUS-GAME-0005 / WYM0039): oferta złożona w odpowiedzi na zapotrzebowanie (TradeDemand) — poza rynkiem ogólnym,
+    # dostępna wyłącznie dla państwa zgłaszającego; nie wygasa po 14 dniach (zamyka się razem z zapotrzebowaniem).
+    demand_id=db.Column(db.Integer,nullable=True,index=True)
     __table_args__=(db.UniqueConstraint('panstwo_id','request_id',name='uq_trade_offer_request'),db.CheckConstraint("price > 0 AND status IN ('open','sold','cancelled')",name='ck_trade_offer_values'),db.CheckConstraint("transport IN ('sea','air')",name='ck_trade_offer_transport'),{'mysql_engine':'InnoDB'})
+
+
+class TradeDemand(db.Model):
+    """4 Dec 2026 (ZEUS-GAME-0005 / WYM0038): zapotrzebowanie państwa na jeden towar — inne państwa składają oferty
+    (TradeOffer.demand_id); zamyka się po pełnej realizacji, wycofaniu albo po 30 dniach Entendy."""
+    __tablename__='game_trade_demands'
+    id=db.Column(db.Integer,primary_key=True)
+    panstwo_id=db.Column(db.Integer,nullable=False,index=True)
+    user_id=db.Column(db.Integer,nullable=False)
+    code=db.Column(db.String(40),nullable=False)
+    quantity=db.Column(db.BigInteger,nullable=False)
+    remaining=db.Column(db.BigInteger,nullable=False)
+    status=db.Column(db.String(16),nullable=False,default='open',index=True)
+    request_id=db.Column(db.String(36),nullable=False)
+    created_game_at=db.Column(db.DateTime,nullable=False)
+    closed_game_at=db.Column(db.DateTime,nullable=True)
+    created_at=db.Column(db.DateTime,nullable=False,default=utc_now)
+    __table_args__=(db.UniqueConstraint('panstwo_id','request_id',name='uq_trade_demand_request'),
+                    db.CheckConstraint("quantity > 0 AND remaining >= 0 AND remaining <= quantity AND status IN ('open','fulfilled','expired','cancelled')",name='ck_trade_demand_values'),
+                    {'mysql_engine':'InnoDB'})
 
 
 class TradeShipment(db.Model):

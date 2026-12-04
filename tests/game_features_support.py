@@ -24,7 +24,17 @@ from models import (Panstwo, Region, Stosunki, AudytStosunki, DictStosunkiRelacj
 
 
 class FeatureTestCase(unittest.TestCase):
+    # 4 Dec 2026 (ZEUS-GAME-0005 / WYM0041): wymóg technologii przy zakupie ma własne testy (test_trade_demands);
+    # testy opłat, dostaw i magazynu kupują bez badań — reguła wyłączona, chyba że klasa ustawi True.
+    ENFORCE_TRADE_TECHNOLOGY = False
+
     def setUp(self):
+        # Zatrzymanie w tearDown (nie addCleanup): część testów wywołuje setUp/tearDown ręcznie (jak CommerceFixture).
+        self._trade_technology = None
+        if not self.ENFORCE_TRADE_TECHNOLOGY:
+            from unittest.mock import patch as _patch
+            self._trade_technology = _patch('game.trade_tech.missing_technology', return_value=None)
+            self._trade_technology.start()
         root = Path(__file__).resolve().parents[1]
         self.app = Flask(__name__, template_folder=str(root / 'templates'), static_folder=str(root / 'static'))
         self.app.config.update(TESTING=True, SECRET_KEY='features-test-only', SQLALCHEMY_DATABASE_URI='sqlite:///:memory:')
@@ -55,6 +65,8 @@ class FeatureTestCase(unittest.TestCase):
         from game.trade_routes import LandCustoms, ImfShippingFee   # 22 Nov 2026: cło lądowe, opłaty MFW za wysyłkę
         for model in (Warehouse, LandCustoms):
             model.__table__.create(db.engine, checkfirst=True)
+        from game.commerce_models import TradeDemand   # 4 Dec 2026 (ZEUS-GAME-0005): zapotrzebowania handlowe
+        TradeDemand.__table__.create(db.engine, checkfirst=True)
 
         for model in (MilitaryBase, MilitaryExpense, MilitaryMaintenance, MilitaryOrder, MilitaryFlight, MapCalibration, MilitaryVessel, MissileDefense, MissileDefenseExpense):
             model.__table__.create(db.engine, checkfirst=True)
@@ -114,6 +126,9 @@ class FeatureTestCase(unittest.TestCase):
         self.login(1)
 
     def tearDown(self):
+        if getattr(self, '_trade_technology', None):
+            self._trade_technology.stop()
+            self._trade_technology = None
         db.session.remove()
         db.engine.dispose()
         self.ctx.pop()

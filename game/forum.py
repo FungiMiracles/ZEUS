@@ -412,6 +412,9 @@ def system_target(text):
     if text.startswith(('Deficyt energii','Produkcja energii wystarcza','Elektrownia #')) or 'brak energii w sieci' in text or 'produkcja energii została wstrzymana' in text:
         return POWER_TARGET
     if production_stopped(text):return '/game/infrastruktura?tab='+('mines' if 'wydobycie zatrzymane' in text else 'factories')
+    if text.startswith('Zapotrzebowanie #'):   # 4 Dec 2026 (ZEUS-GAME-0005): ekran handlu z oknem zapotrzebowania
+        match=re.match(r'Zapotrzebowanie #(\d+)',text)
+        return '/game/handel?zapotrzebowanie='+match.group(1) if match else '/game/handel'
     if text.startswith('Kolej:'):return '/game/infrastruktura?tab=communication'
     if text.startswith('Lotnisko:'):return '/game/infrastruktura?tab=air'
     if text.startswith(WAR_PREFIXES) or any(pattern.search(text) for pattern in WAR_PATTERNS):return WAR_TARGET
@@ -429,6 +432,7 @@ def notification_icon(item, *, intelligence=False):
     if ' zakupił/a ' in text and ('cło portowe:' in text or 'dostawa:' in text):filename='PACZKA.svg' if 'dostawa: kolej' in text else 'SAMOLOT.svg' if 'dostawa: droga lotnicza' in text else 'TRANSPORT LĄDOWY.svg' if 'transport lądowy' in text else 'CARGO SHIP.svg'
     elif intelligence or item.notification_type=='INTELLIGENCE_REPORT' or any(word in text for word in ('wywiad','kontrwywiad','hybryd','agent','sabota')):
         filename='WYWIAD WOJSKOWY.svg'
+    elif text.startswith('zapotrzebowanie #'):filename='PACZKA.svg'
     elif 'pożycz' in text:filename='POŻYCZKA.svg'
     elif text.startswith('kolej:') and 'współfinansowanie zaakceptowane' in text:filename='PRACE BUDOWLANE.svg'   # 21 Nov 2026: żuraw
     elif text.startswith('miasta:'):filename='MIASTO.svg'   # 21 Nov 2026: obiekty miejskie (game.cities)

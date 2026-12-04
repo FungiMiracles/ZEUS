@@ -6,6 +6,13 @@ from game.industry_catalog import GOODS,ARMY_GOODS
 
 AMMUNITION='interceptor_ammunition'
 AMMUNITION_LABEL='Amunicja przeciwrakietowa'
+from game.trade_tech import NUCLEAR,NUCLEAR_LABEL
+
+
+def label(code):
+    """Nazwa towaru handlu (surowiec, wyrób, amunicja, broń nuklearna)."""
+    from services.natural_resources import RESOURCES
+    return dict(RESOURCES).get(code) or (GOODS.get(code) or (None,))[0] or {AMMUNITION:AMMUNITION_LABEL,NUCLEAR:NUCLEAR_LABEL}.get(code,code)
 
 
 def change_goods(session,country_id,code,delta):
@@ -29,6 +36,12 @@ def change_goods(session,country_id,code,delta):
         if value<active.get(field,0):raise FinanceError('Nie można sprzedać uzbrojenia rozmieszczonego w bazach lub używanego w misji.')
         if value>2147483647:raise FinanceError('Przekroczony limit zasobów wojskowych.')
         setattr(row,field,value)
+    elif code==NUCLEAR:
+        # 4 Dec 2026 (WYM0042): sprzedać można tylko rakiety w magazynie — głowice w silosach są rozmieszczone
+        from game.nuclear import total,loaded,change_total
+        if delta<0 and total(session,country_id)-loaded(session,country_id)+delta<0:
+            raise FinanceError('Brak dostatecznej liczby rakiet z głowicą nuklearną w magazynie (głowic w silosach nie można sprzedać).')
+        change_total(session,country_id,delta)
     else:
         from game.mining_service import stock
         item=stock(session,country_id,code)
@@ -57,4 +70,9 @@ def trade_warehouse(session,country_id):
         else:
             row=session.get(ResourceStock,(country_id,code));available=int(row.quantity) if row else 0
         result[code]={'available':available,'reserved':reserved,'total':available+reserved}
+    # 4 Dec 2026 (WYM0042): rakiety z głowicą nuklearną — w magazynie (bez głowic w silosach)
+    from game.nuclear import total,loaded
+    reserved=sum(cargo.get(NUCLEAR,0) for cargo in session.scalars(select(TradeOffer.cargo).where(TradeOffer.panstwo_id==country_id,TradeOffer.status=='open')))
+    available=max(0,total(session,country_id)-loaded(session,country_id))
+    result[NUCLEAR]={'available':available,'reserved':reserved,'total':available+reserved}
     return result

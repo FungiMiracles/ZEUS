@@ -251,7 +251,8 @@ def propose(ctx):
     screen=trade_screen(ctx)
     if not screen:return []
     factors=pricing.market_factors(screen.get('offers'))
-    return policy_options(ctx,screen)+sell_options(ctx,screen,factors)+reprice_options(ctx,screen)+buy_options(ctx,screen,factors)
+    from game.paga2.demands import propose as demand_options   # 4 Dec 2026 (ZEUS-GAME-0005 / WYM0040): zapotrzebowania
+    return policy_options(ctx,screen)+sell_options(ctx,screen,factors)+reprice_options(ctx,screen)+buy_options(ctx,screen,factors)+demand_options(ctx,screen,factors)
 
 
 def execute(ctx,option):

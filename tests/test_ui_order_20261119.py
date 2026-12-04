@@ -19,7 +19,8 @@ class UiOrderTest(unittest.TestCase):
         assert order[:len(MINED)]==MINED
         assert order[len(MINED):len(MINED)+len(FACTORY)]==FACTORY
         military=order[len(MINED)+len(FACTORY):]
-        assert set(military)=={code for code in GOODS if code in ARMY_GOODS}|{AMMUNITION}
+        # 4 Dec 2026 (WYM0042): rakiety z głowicą nuklearną są towarem — na końcu, po amunicji
+        assert set(military)=={code for code in GOODS if code in ARMY_GOODS}|{AMMUNITION,'nuclear_missiles'}
         assert len(order)==len(set(order))
 
 

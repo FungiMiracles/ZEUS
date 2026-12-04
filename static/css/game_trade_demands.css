@@ -1,0 +1,58 @@
+/* 4 Dec 2026 (ZEUS-GAME-0005): zapotrzebowania na ekranie handlu — niebieskie karty przed ofertami sprzedaży, okna modalne. */
+html body.game-app.game-navy.game-civic.trade-room{--td-blue:#1f6fb8;--td-blue-dark:#174f86;--td-blue-soft:#e6f1fb;--td-blue-line:#9cc4ea}
+html body.game-app.game-navy.game-civic.trade-room .trade-market-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+html body.game-app.game-navy.game-civic.trade-room .trade-market-actions .trade-demand-open{min-height:34px;padding:6px 14px;background:#fff;color:var(--td-blue-dark);border:1px solid #fff;font-size:12.5px}
+html body.game-app.game-navy.game-civic.trade-room .trade-market-actions .trade-demand-open:hover:not(:disabled){background:var(--td-blue-soft);color:var(--td-blue-dark);border-color:#fff}
+html body.game-app.game-navy.game-civic.trade-room .commerce-card.trade-demand-card{background:linear-gradient(160deg,#eef6fe,var(--td-blue-soft));border:1px solid var(--td-blue-line);border-top:3px solid var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room .commerce-card.trade-demand-card.trade-demand-own{border-top-color:var(--td-blue-dark);box-shadow:0 2px 10px #1f6fb833}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card .trade-demand-badge{background:var(--td-blue);color:#fff}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card .trade-cargo-list{background:#fff;border-color:var(--td-blue-line)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card .trade-cargo-list strong,html body.game-app.game-navy.game-civic.trade-room .trade-demand-card h3{color:var(--td-blue-dark)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card>button{background:var(--td-blue);border-color:var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card>button:hover:not(:disabled){background:var(--td-blue-dark);border-color:var(--td-blue-dark)}
+html body.game-app.game-navy.game-civic.trade-room :is(.trade-demand-card,.trade-demand-modal) button.trade-secondary{background:#fff;color:var(--td-blue-dark);border-color:var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room :is(.trade-demand-card,.trade-demand-modal) button.trade-secondary:hover:not(:disabled){background:var(--td-blue-soft);color:var(--td-blue-dark)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-card .trade-demand-has-responses{box-shadow:0 0 0 3px #e8b65c88}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-meta{margin:4px 0 0;color:var(--tr-muted);font-size:12.5px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-mine{padding:6px 8px;border:1px dashed var(--td-blue-line);border-radius:6px;background:#fff}
+html body.game-app.game-navy.game-civic.trade-room .trade-offer-blocked,html body.game-app.game-navy.game-civic.trade-room .trade-demand-blocked{margin:6px 0 0;padding:7px 9px;border:1px solid #e3b4ae;border-left:3px solid #b3261e;border-radius:6px;background:#fbeaea;color:#8f1f18 !important;font-size:12.5px;line-height:1.45}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal{box-sizing:border-box;width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;background:#fff;color:var(--tr-text);border:1px solid var(--tr-line);border-top:4px solid var(--td-blue);border-radius:10px;box-shadow:0 20px 60px #0b1d3355}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal::backdrop{background:#10244099}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-modal-heading{background:linear-gradient(180deg,var(--td-blue),var(--td-blue-dark))}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-body{padding:14px 18px 18px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-body label{display:block;margin:10px 0;color:var(--tr-muted);font-size:12px;font-weight:600}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-body label input:not([type=radio]){display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:9px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-hint{margin:0 0 10px;color:var(--tr-muted);font-size:12.5px;line-height:1.5}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-goods{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-body .trade-demand-good{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:10px 8px;border:1px solid var(--tr-line);border-radius:8px;background:#fff;color:var(--tr-text);font-size:12.5px;text-align:center;cursor:pointer}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-good input{position:absolute;opacity:0;pointer-events:none}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-good img{width:34px;height:34px;object-fit:contain}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-good:has(input:checked){border-color:var(--td-blue);background:var(--td-blue-soft);box-shadow:0 0 0 2px var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-good:has(input:focus-visible){outline:2px solid var(--td-blue);outline-offset:2px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-good small{color:#8f1f18;font-size:10.5px;line-height:1.3}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-body .trade-demand-good-locked{cursor:not-allowed;opacity:.55;background:#f4f6f9}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-error:not(:empty){margin:8px 0 0;color:#b3261e;font-weight:600;font-size:13px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-range{margin:4px 0;color:var(--tr-muted);font-size:12.5px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions button{min-height:38px;padding:6px 14px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions button:not(.trade-secondary){background:var(--td-blue);border-color:var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-cargo-list{display:grid;gap:4px;margin:0 0 6px;padding:8px 10px;background:var(--td-blue-soft);border:1px solid var(--td-blue-line);border-radius:7px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-cargo-list p{display:flex;align-items:center;gap:8px;margin:0;font-size:13px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-cargo-list img{width:22px;height:22px;object-fit:contain}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-cargo-list strong{margin-left:auto;font-family:Consolas,monospace}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-offer-flag{width:34px;height:22px;object-fit:cover;border:1px solid var(--tr-navy);border-radius:2px}
+html body.game-app.game-navy.game-civic.trade-room .trade-response-row{margin:10px 0 0;padding:10px 12px;border:1px solid var(--tr-line);border-left:3px solid var(--td-blue);border-radius:8px;background:#fff}
+html body.game-app.game-navy.game-civic.trade-room .trade-response-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+html body.game-app.game-navy.game-civic.trade-room .trade-response-head span{color:var(--tr-muted);font-size:12px}
+html body.game-app.game-navy.game-civic.trade-room .trade-response-facts{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:6px 0 0;font-size:13px}
+html body.game-app.game-navy.game-civic.trade-room .trade-response-facts strong{color:var(--tr-navy);font:700 17px/1.3 Consolas,monospace}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-price-row{display:flex;align-items:flex-end;gap:10px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-price-row>label{flex:1}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch{display:flex;gap:4px;margin-bottom:10px}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch label{margin:0}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch input{position:absolute;opacity:0}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch span{display:inline-block;padding:8px 10px;border:1px solid var(--td-blue-line);border-radius:6px;color:var(--td-blue-dark);font-weight:700}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch input:checked+span{background:var(--td-blue);color:#fff;border-color:var(--td-blue)}
+@media(max-width:700px){html body.game-app.game-navy.game-civic.trade-room .trade-demand-goods{grid-template-columns:repeat(2,minmax(0,1fr))}html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions{flex-direction:column-reverse}html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions button{width:100%}}
+html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal h3{justify-content:flex-start;text-align:left}
