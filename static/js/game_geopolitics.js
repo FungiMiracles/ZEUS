@@ -13,10 +13,17 @@
         const steps = Array.from(body.querySelectorAll('.geo-step'));
         const arrows = Array.from(body.querySelectorAll('[data-geo-scroll]'));
         let openStep = null;
+        let openTip = null;
+        // warstwa dymków w <body>: dymek wychodzi poza pasek i jest nad ekranem gry (telefony przycinały go w przewijanym pasku)
+        let layer = document.getElementById('geo-tip-layer');
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.id = 'geo-tip-layer';
+            document.body.appendChild(layer);
+        }
 
         // Dymek tuż pod kulą (nad nią, gdy pod spodem brakuje miejsca), w granicach ekranu.
-        function place(step) {
-            const tip = step.querySelector('.geo-tip');
+        function place(step, tip) {
             const orb = step.querySelector('.geo-orb') || step;
             if (!tip) return;
             const r = orb.getBoundingClientRect();
@@ -35,15 +42,24 @@
             tip.style.setProperty('--tip-y', `${Math.round(up ? Math.max(GAP, r.top - GAP - Math.min(height, above)) : r.bottom + GAP)}px`);
         }
         function show(step) {
-            if (openStep && openStep !== step) hide();
+            if (openStep === step) return;
+            if (openStep) hide();
+            const tip = step.querySelector('.geo-tip');
             openStep = step;
-            place(step);
             step.classList.add('is-tip-open');
-            place(step);   // druga miara po pokazaniu (wysokość dymku zależy od szerokości)
+            if (!tip) return;
+            openTip = tip;
+            tip.classList.toggle('is-locked', step.classList.contains('is-locked'));
+            layer.appendChild(tip);   // dymek wraca do kuli w hide()
+            place(step, tip);
         }
         function hide() {
-            if (openStep) openStep.classList.remove('is-tip-open');
+            if (openStep) {
+                openStep.classList.remove('is-tip-open');
+                if (openTip) openStep.appendChild(openTip);
+            }
             openStep = null;
+            openTip = null;
         }
         steps.forEach(step => {
             step.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') show(step); });
@@ -53,15 +69,14 @@
             // dotyk: stuknięcie kuli pokazuje dymek, drugie stuknięcie go zamyka (stan sprzed dotyku — fokus otwiera dymek wcześniej)
             let wasOpen = false;
             step.addEventListener('pointerdown', () => { wasOpen = openStep === step; });
-            step.addEventListener('click', event => {
-                if (event.target.closest('.geo-tip')) return;
+            step.addEventListener('click', () => {
                 if (wasOpen && event.pointerType !== 'mouse') { hide(); step.blur(); }
                 else show(step);
                 wasOpen = false;
             });
         });
         document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
-        document.addEventListener('pointerdown', event => { if (openStep && !openStep.contains(event.target)) hide(); }, true);
+        document.addEventListener('pointerdown', event => { if (openStep && !openStep.contains(event.target) && !layer.contains(event.target)) hide(); }, true);
         window.addEventListener('scroll', hide, { passive: true });
         window.addEventListener('resize', () => { hide(); updateArrows(); });
 

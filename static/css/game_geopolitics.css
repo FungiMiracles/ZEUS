@@ -51,14 +51,17 @@ html body.game-app.game-navy.game-civic .game-shell:has(.game-sidebar)>.geo-path
 #geo-path-bar .geo-path-nav:disabled{visibility:hidden}
 #geo-path-bar .geo-path-nav.is-prev{grid-column:1;grid-row:1}
 #geo-path-bar .geo-path-nav.is-next{grid-column:3;grid-row:1}
-/* dymek: position:fixed, współrzędne (--tip-x, --tip-y, --tip-arrow) ustawia game_geopolitics.js */
-#geo-path-bar .geo-tip{position:fixed;top:var(--tip-y,0);left:var(--tip-x,0);z-index:60;box-sizing:border-box;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - var(--tip-y,0px) - 8px);overflow-y:auto;
-  padding:12px 14px;border-radius:12px;border:1px solid #c98a12;background:#fffdf5;color:#2b2200;text-align:left;box-shadow:0 10px 30px #0006;opacity:0;visibility:hidden;transition:opacity .15s;pointer-events:none;cursor:default}
-#geo-path-bar .geo-tip.is-above{max-height:calc(var(--tip-space,100dvh) - 8px)}
-#geo-path-bar .geo-step.is-locked .geo-tip{border-color:#8c97a3;background:#f7f9fb;color:#1d2833}
-#geo-path-bar .geo-step.is-tip-open .geo-tip{opacity:1;visibility:visible;pointer-events:auto}
-#geo-path-bar .geo-tip h4{margin:0 0 8px;font-size:13px}
-#geo-path-bar .geo-tip p{margin:0;font-size:12.5px}
+/* dymek: w czasie pokazywania przeniesiony do warstwy #geo-tip-layer w <body> (game_geopolitics.js), żeby nie zasłaniał go
+   ekran gry ani nie przycinał przewijany pasek (telefony); współrzędne (--tip-x, --tip-y) ustawia skrypt */
+.geo-tip{display:none}
+#geo-tip-layer{position:fixed;inset:0 auto auto 0;z-index:1300;width:0;height:0}
+#geo-tip-layer .geo-tip{display:block;position:fixed;top:var(--tip-y,0);left:var(--tip-x,0);box-sizing:border-box;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - var(--tip-y,0px) - 8px);overflow-y:auto;
+  padding:12px 14px;border-radius:12px;border:1px solid #c98a12;background:#fffdf5;color:#2b2200;text-align:left;font-size:12.5px;line-height:1.4;box-shadow:0 10px 30px #0006;cursor:default;animation:geo-tip-in .15s}
+#geo-tip-layer .geo-tip.is-above{max-height:calc(var(--tip-space,100dvh) - 8px)}
+#geo-tip-layer .geo-tip.is-locked{border-color:#8c97a3;background:#f7f9fb;color:#1d2833}
+#geo-tip-layer .geo-tip h4{margin:0 0 8px;font-size:13px;color:inherit}
+#geo-tip-layer .geo-tip p{margin:0;font-size:12.5px}
+@keyframes geo-tip-in{from{opacity:0}to{opacity:1}}
 .geo-mini{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .geo-mini li{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.3}
 .geo-mini-orb{flex:0 0 14px;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#e5e9ee,#8c97a3);border:1px solid #6f7a85}
