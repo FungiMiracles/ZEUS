@@ -441,8 +441,10 @@ def notification_icon(item, *, intelligence=False):
 
 
 def notification_icon_white(item):
-    """21 Nov 2026: ikony z białym tłem — pożyczki, zaakceptowane współfinansowanie kolei (żuraw) i obiekty miejskie."""
+    """21 Nov 2026: ikony z białym tłem — pożyczki, zaakceptowane współfinansowanie kolei (żuraw) i obiekty miejskie;
+    4 Dec 2026: także zapotrzebowania handlowe i zakupy (sprzedaż z dostawą)."""
     text=(item.system_text or '').casefold() if item.notification_type=='SYSTEM' else ''
+    if text.startswith('zapotrzebowanie #') or (' zakupił/a ' in text and ('cło portowe:' in text or 'dostawa:' in text)):return True
     return ('pożycz' in text and not any(word in text for word in ('wywiad','kontrwywiad','hybryd','agent','sabota'))) \
         or (text.startswith('kolej:') and 'współfinansowanie zaakceptowane' in text) or text.startswith('miasta:')
 

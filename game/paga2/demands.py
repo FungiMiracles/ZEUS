@@ -2,7 +2,8 @@
 
 a) Państwo PAGA2 zgłasza zapotrzebowania i odpowiada na zapotrzebowania innych państw.
 b) Zgłoszenie: towar potrzebny fabrykom i elektrowniom (zużycie ponad zapas) albo krokom aktywnych planów strategicznych
-   (zakup surowca bez własnych złóż), gdy rynek nie ma odpowiedniej oferty; ilość ograniczona budżetem (rezerwą).
+   (zakup surowca bez własnych złóż), gdy rynek nie ma odpowiedniej oferty; ilość ograniczona budżetem (rezerwą): koszt liczony
+   co najmniej po cenie minimalnej gry, rezerwa pomniejszona o własne otwarte zapotrzebowania.
    Tylko towary, które państwo może kupić (technologie — game.trade_tech; ekran: 'acquirable').
 c) Odpowiedź: sprzedaż towaru, którego państwo nie potrzebuje (nadwyżka ponad zapas operacyjny), albo — gdy plany
    strategiczne potrzebują pieniędzy (koszt otwartych kroków przekracza rezerwę) — także części zapasu towarów niepotrzebnych
@@ -59,6 +60,14 @@ def plan_money_gap(ctx, reserve):
     return max(0.0, total - reserve)
 
 
+def demand_unit_cost(code, factors):
+    """Szacowany koszt 1 jednostki z dostawą — co najmniej cena minimalna gry (4 Dec 2026: wycena PAGA2 przy niskim
+    mnożniku rynku spadała poniżej minimum, więc zgłaszana ilość mogła przekraczać środki nawet po najniższej cenie)."""
+    from game.trade_prices import unit_limits
+    limits = unit_limits(code)
+    return max(pricing.reference(code, factors), float(limits[0]) if limits else 0.0) * DELIVERY_MARGIN
+
+
 def demand_options(ctx, screen, factors, need, planned):
     demands = screen.get('demands') or []
     own = [d for d in demands if d.get('own')]
@@ -67,12 +76,14 @@ def demand_options(ctx, screen, factors, need, planned):
     listed = {d['code'] for d in own}
     offered = {code for offer in screen.get('offers') or [] if not offer.get('own') and offer.get('usable', True) for code in (offer.get('cargo') or {})}
     lacking = screen.get('acquirable') or {}
-    reserve = float(screen.get('reserve') or 0)
+    # 4 Dec 2026: rezerwa pomniejszona o koszt (co najmniej po cenie minimalnej) pozostałych ilości własnych otwartych zapotrzebowań
+    committed = sum(demand_unit_cost(d['code'], factors) * int(d.get('remaining') or 0) for d in own)
+    reserve = max(0.0, float(screen.get('reserve') or 0) - committed)
     best = None
     for code, quantity in need.items():
         if code in listed or code in offered or lacking.get(code, '') is not None:
             continue   # już zgłoszone, rynek ma ofertę (trade.buy_options) albo brak technologii / nieznany towar
-        unit = pricing.reference(code, factors) * DELIVERY_MARGIN
+        unit = demand_unit_cost(code, factors)
         if unit <= 0:
             continue
         quantity = min(int(quantity), int(reserve * BUDGET_SHARE // unit))
@@ -88,7 +99,7 @@ def demand_options(ctx, screen, factors, need, planned):
     return [Option(key=f'trade:demand:{code}', domain='trade', action='TRADE_DEMAND', label=f'Zapotrzebowanie: {quantity} {_label(code)}',
                    effects={'production': 1.0, 'trade': .5}, traits={'trade_propensity': .8, 'isolationism': -.4},
                    base=3.5 + (2.0 if code in planned else 0),
-                   notes=[f'Brak oferty na rynku; powód: {reason}. Szacowany koszt z dostawą {cost / 1e9:.2f} MLD (najwyżej {int(BUDGET_SHARE * 100)}% rezerwy).'],
+                   notes=[f'Brak oferty na rynku; powód: {reason}. Szacowany koszt z dostawą {cost / 1e9:.2f} MLD (co najmniej po cenie minimalnej; najwyżej {int(BUDGET_SHARE * 100)}% wolnej rezerwy).'],
                    payload={'action': 'demand', 'code': code, 'quantity': quantity, 'group': 'trade:demand'})]
 
 

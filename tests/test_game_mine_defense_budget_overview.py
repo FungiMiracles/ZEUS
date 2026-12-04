@@ -72,3 +72,8 @@ class BudgetOverviewTests(MilitaryFixture):
                 icon=notification_icon(SimpleNamespace(notification_type=kind,system_text=message));from urllib.parse import unquote
                 self.assertIn(expected,unquote(icon))
             self.assertIsNone(notification_icon(SimpleNamespace(notification_type='SYSTEM',system_text='Inna wiadomość')))
+        # 4 Dec 2026: zapotrzebowania i zakupy — ikona na białym kole jak pozostałe
+        from game.forum import notification_icon_white
+        for message in ('Zapotrzebowanie #5: Ozilandia składa ofertę #9 — 10 węgiel',"Ozilandia zakupił/a 10 węgiel za 1 MLN ROI. Dostawa: kolej. Opłata portu wysyłki: 0 ROI."):
+            self.assertTrue(notification_icon_white(SimpleNamespace(notification_type='SYSTEM',system_text=message)))
+        self.assertFalse(notification_icon_white(SimpleNamespace(notification_type='SYSTEM',system_text='Inna wiadomość')))

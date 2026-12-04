@@ -277,6 +277,26 @@ class Paga2DemandTests(DemandFixture):
             options = demands.propose(self.paga(2), screen, {})
         self.assertEqual([(o.action, o.payload['code']) for o in options], [('TRADE_DEMAND', 'wegiel_kamienny')])
 
+    def test_paga2_demand_affordable_at_minimum_price_and_counts_open_demands(self):
+        from game.paga2 import demands
+        from game.trade_prices import unit_limits
+        minimum = unit_limits('wegiel_kamienny')[0] * demands.DELIVERY_MARGIN
+        factors = {'wegiel_kamienny': .5}   # wycena PAGA2 poniżej ceny minimalnej
+        need = ({'wegiel_kamienny': 1000}, set())
+        reserve = minimum * 20.5 / demands.BUDGET_SHARE   # starcza na 20 jednostek po cenie minimalnej
+        screen = {'demands': [], 'offers': [], 'reserve': str(reserve), 'acquirable': {'wegiel_kamienny': None, 'ropa_naftowa': None}}
+        with patch('game.paga2.demands.needs', return_value=need):
+            options = demands.propose(self.paga(2), screen, factors)
+        self.assertEqual([o.payload['quantity'] for o in options], [20])
+        screen['reserve'] = str(minimum * .9 / demands.BUDGET_SHARE)   # nie starcza na 1 jednostkę po cenie minimalnej
+        with patch('game.paga2.demands.needs', return_value=need):
+            self.assertEqual(demands.propose(self.paga(2), screen, factors), [])
+        # rezerwa zajęta przez własne otwarte zapotrzebowanie — nowe nie powstaje
+        screen = {'demands': [{'id': 3, 'own': True, 'code': 'ropa_naftowa', 'remaining': 10, 'responses': []}], 'offers': [],
+                  'reserve': str(demands.demand_unit_cost('ropa_naftowa', {}) * 10), 'acquirable': {'wegiel_kamienny': None}}
+        with patch('game.paga2.demands.needs', return_value=need):
+            self.assertEqual([o for o in demands.propose(self.paga(2), screen, factors) if o.action == 'TRADE_DEMAND'], [])
+
     def test_paga2_answers_demand_with_unneeded_surplus_and_respects_budget_need(self):
         from game.paga2 import demands
         screen = {'demands': [{'id': 7, 'own': False, 'code': 'wegiel_kamienny', 'remaining': 30, 'countryId': 2, 'country': 'B', 'myResponse': None, 'problem': None}],
