@@ -56,3 +56,28 @@ html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-un
 html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .trade-unit-switch input:checked+span{background:var(--td-blue);color:#fff;border-color:var(--td-blue)}
 @media(max-width:700px){html body.game-app.game-navy.game-civic.trade-room .trade-demand-goods{grid-template-columns:repeat(2,minmax(0,1fr))}html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions{flex-direction:column-reverse}html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal .commerce-actions button{width:100%}}
 html body.game-app.game-navy.game-civic.trade-room .trade-demand-modal h3{justify-content:flex-start;text-align:left}
+/* 4 Dec 2026: filtry rynku — rodzaj i towar (lista rozwijana z ikonami) */
+html body.game-app.game-navy.game-civic.trade-room .trade-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:14px 16px 0}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind{display:inline-flex;padding:3px;border:1px solid var(--tr-line);border-radius:9px;background:#fff}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button{min-height:34px;padding:6px 14px;background:transparent;color:var(--tr-navy);border:0;border-radius:7px;font-size:12.5px}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button:not([aria-pressed=true]):hover:not(:disabled){background:var(--tr-soft);color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button[aria-pressed=true]{background:var(--tr-navy);color:#fff}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button[data-kind=demands][aria-pressed=true]{background:var(--td-blue)}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good{position:relative;display:flex;flex-direction:column;gap:4px;min-width:250px}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-label{color:var(--tr-muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+html body.game-app.game-navy.game-civic.trade-room button.trade-filter-good-button{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 12px;background:#fff;color:var(--tr-text);border:1px solid #b9c7da;border-radius:7px;font-weight:600;text-align:left}
+html body.game-app.game-navy.game-civic.trade-room button.trade-filter-good-button:hover:not(:disabled){background:var(--tr-soft);color:var(--tr-text);border-color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room button.trade-filter-good-button>span:not(.trade-filter-caret):not(.trade-filter-all-icon){flex:1}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-caret{margin-left:auto;color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room :is(.trade-filter-good-button,.trade-filter-good-list) img{width:24px;height:24px;object-fit:contain;flex:none}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-all-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;color:var(--tr-navy);font-size:18px}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list{position:absolute;top:100%;left:0;z-index:30;box-sizing:border-box;width:max(100%,280px);max-height:min(360px,60vh);margin:4px 0 0;padding:4px;overflow-y:auto;list-style:none;background:#fff;border:1px solid var(--tr-line);border-radius:8px;box-shadow:0 12px 30px #0b1d3333}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list:focus{outline:2px solid var(--tr-navy);outline-offset:1px}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;color:var(--tr-text);font-size:13px;cursor:pointer}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list li:hover,html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list li[data-active]{background:var(--tr-soft)}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list li[aria-selected=true]{font-weight:700;color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list li[aria-selected=true]::after{content:'✓';margin-left:auto;color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room button.trade-filter-reset{min-height:34px;padding:6px 12px;background:#fff;color:var(--tr-navy);border-color:var(--tr-navy);font-size:12.5px}
+html body.game-app.game-navy.game-civic.trade-room button.trade-filter-reset:hover:not(:disabled){background:var(--tr-soft);color:var(--tr-navy)}
+html body.game-app.game-navy.game-civic.trade-room .trade-filter-summary{align-self:center;margin-top:auto;color:var(--tr-muted);font-size:12.5px}
+@media(max-width:700px){html body.game-app.game-navy.game-civic.trade-room .trade-filters{padding:12px 12px 0}html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind{display:flex;width:100%}html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button{flex:1 1 auto;min-width:0;padding:6px 5px;font-size:11px;white-space:nowrap}html body.game-app.game-navy.game-civic.trade-room .trade-filter-good{width:100%;min-width:0}html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list{width:100%}}
