@@ -81,3 +81,6 @@ html body.game-app.game-navy.game-civic.trade-room button.trade-filter-reset{min
 html body.game-app.game-navy.game-civic.trade-room button.trade-filter-reset:hover:not(:disabled){background:var(--tr-soft);color:var(--tr-navy)}
 html body.game-app.game-navy.game-civic.trade-room .trade-filter-summary{align-self:center;margin-top:auto;color:var(--tr-muted);font-size:12.5px}
 @media(max-width:700px){html body.game-app.game-navy.game-civic.trade-room .trade-filters{padding:12px 12px 0}html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind{display:flex;width:100%}html body.game-app.game-navy.game-civic.trade-room .trade-filter-kind button{flex:1 1 auto;min-width:0;padding:6px 5px;font-size:11px;white-space:nowrap}html body.game-app.game-navy.game-civic.trade-room .trade-filter-good{width:100%;min-width:0}html body.game-app.game-navy.game-civic.trade-room .trade-filter-good-list{width:100%}}
+/* 4 Dec 2026: lista towarów nie może być przycinana przez panel rynku (overflow:hidden) przy braku wyników */
+html body.game-app.game-navy.game-civic.trade-room .game-panel.trade-market-panel{overflow:visible}
+html body.game-app.game-navy.game-civic.trade-room .trade-market-panel>.war-panel-bar{border-radius:9px 9px 0 0}
