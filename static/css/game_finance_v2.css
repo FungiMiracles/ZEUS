@@ -150,3 +150,5 @@ html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-allocatio
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note{grid-column:1/-1;padding:8px 12px;background:#fdecea;border-color:#f3c5bf;border-left-color:var(--v2-red)}
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note dt{color:#8c2318;font-size:12px;font-weight:600;letter-spacing:normal;text-transform:none}
 html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>.finance-metric-note dd{display:none}
+html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>[data-loan-collection-row] dt{display:block}
+html body #finance-editor-v2.finance-editor.finance-editor-v2 .finance-metrics>[data-loan-collection-row] [data-loan-lender]{color:var(--v2-navy)}
