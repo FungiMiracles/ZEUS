@@ -99,6 +99,10 @@ def init_main_routes(app):
         # 3 Dec 2026 (ZEUS-GAME-0004 / WYM0037 a.iv): status geopolityczny w dymku mapy rejestracji
         from game.geopolitics import all_statuses as geo_statuses, label as geo_label
         geo = geo_statuses(db.session)
+        # 4 Dec 2026: państwa, które utraciły suwerenność (aneksja, game.sovereignty), nie są do wyboru — konto i rekord WIKI
+        # zostają, a ich terytorium należy do anektującego (na mapie rejestracji już jako jego część)
+        from game.sovereignty import annexations
+        annexed = annexations(db.session)
 
         for panstwo in panstwa:
 
@@ -228,8 +232,11 @@ def init_main_routes(app):
 
                 # DEMOGRAFIA
                 "populacja": populacja,
-                "niedostepne": not czy_suwerenny or occupied,
-                "powod_niedostepnosci": ("Państwo niesuwerenne. Zarząd: " + manager.panstwo_nazwa if manager else "Państwo niesuwerenne — niedostępne do wyboru") if not czy_suwerenny else ("Kraj ma już użytkownika" if occupied else ""),
+                "niedostepne": not czy_suwerenny or occupied or panstwo.PANSTWO_ID in annexed,
+                "powod_niedostepnosci": ("Państwo niesuwerenne. Zarząd: " + manager.panstwo_nazwa if manager else "Państwo niesuwerenne — niedostępne do wyboru") if not czy_suwerenny
+                    else ("Państwo utraciło suwerenność" + (". Anektujący: " + by_id[annexed[panstwo.PANSTWO_ID]].panstwo_nazwa if annexed[panstwo.PANSTWO_ID] in by_id else "") if panstwo.PANSTWO_ID in annexed
+                    else ("Kraj ma już użytkownika" if occupied else "")),
+                "utracona_suwerennosc": panstwo.PANSTWO_ID in annexed,
                 "panstwo_zarzadcze_id": manager_id,
                 "terytoria_zalezne": [item.panstwo_nazwa for item in territories if item.PANSTWO_ID != panstwo.PANSTWO_ID],
                 "powierzchnia": powierzchnia,

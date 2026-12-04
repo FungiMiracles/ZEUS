@@ -29,6 +29,14 @@ def lost(session, country_id):
     return session.get(SovereigntyLoss, country_id)
 
 
+def annexations(session):
+    """{państwo, które utraciło suwerenność: państwo anektujące}; pusto, gdy tabeli jeszcze nie ma (izolowane instalacje)."""
+    from sqlalchemy import inspect
+    if not inspect(session.connection()).has_table(SovereigntyLoss.__tablename__):
+        return {}
+    return dict(session.execute(select(SovereigntyLoss.panstwo_id, SovereigntyLoss.annexed_by)).all())
+
+
 def require_sovereign(session, country_id):
     from game.finance_service import FinancePermissionError
     if lost(session, country_id) is not None:

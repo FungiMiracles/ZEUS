@@ -222,6 +222,9 @@ def init_game_auth_routes(app):
             return jsonify(error='Wybrane państwo nie istnieje.'), 400
         if chosen.czy_suwerenny != 'TAK':
             return jsonify(error='Państwo niesuwerenne jest zarządzane razem z państwem zwierzchnim. Wybierz państwo suwerenne.'), 400
+        from game.sovereignty import annexations   # 4 Dec 2026: państwo anektowane nie jest do wyboru
+        if panstwo_id in annexations(db.session):
+            return jsonify(error='To państwo utraciło suwerenność i nie jest dostępne do wyboru. Wybierz inne państwo.'), 400
         territory_ids = controlled_ids(db.session, panstwo_id)
         list(db.session.scalars(select(Panstwo.PANSTWO_ID).where(Panstwo.PANSTWO_ID.in_(territory_ids)).order_by(Panstwo.PANSTWO_ID).with_for_update()))
 

@@ -91,6 +91,19 @@ class SovereignRegistrationTests(FeatureTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.count(GameUser), 4)
 
+    def test_annexed_country_cannot_be_chosen(self):
+        # 4 Dec 2026: państwo, które utraciło suwerenność (aneksja), nie jest do wyboru, choć rekord WIKI jest nadal suwerenny
+        from game.land_war_models import SovereigntyLoss
+        SovereigntyLoss.__table__.create(db.engine, checkfirst=True)
+        self.dependent.czy_suwerenny = 'TAK'; self.dependent.zwierzch_panstwo_id = None
+        db.session.add(SovereigntyLoss(panstwo_id=4, annexed_by=1, capital_region_id=1, occupation_id=None, transferred={}, lost_at=NOW))
+        db.session.commit()
+        response = self.submit(4)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('utraciło suwerenność', response.json['error'])
+        self.assertEqual(self.count(GameUser), 4)
+        self.assertIsNone(db.session.scalar(select(GamePlayerCountry).where(GamePlayerCountry.panstwo_id==4)))
+
 
 class SharedAdministrationTests(CommerceFixture):
     def setUp(self):
