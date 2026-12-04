@@ -1,20 +1,20 @@
-/* 3 Dec 2026 (ZEUS-GAME-0004): ścieżka do hegemonii (rozwijanie, pamięć stanu) i okno awansu (WYM0034). */
+/* 3 Dec 2026 (ZEUS-GAME-0004): ścieżka do hegemonii (rozwijanie) i okno awansu (WYM0034). */
 (function () {
     'use strict';
+    // 4 Dec 2026: pasek rozwija się tylko na bieżącym ekranie — po przejściu na inny ekran gry jest znowu zwinięty.
     const KEY = 'entenda.geoPath.open';
     function initPath() {
         const toggle = document.getElementById('geo-path-toggle');
         const body = document.getElementById('geo-path-body');
         if (!toggle || !body) return;
+        try { localStorage.removeItem(KEY); } catch (e) { /* tryb prywatny */ }
         const set = open => {
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
             body.hidden = !open;
-            try { localStorage.setItem(KEY, open ? '1' : '0'); } catch (e) { /* tryb prywatny */ }
         };
-        let open = false;
-        try { open = localStorage.getItem(KEY) === '1'; } catch (e) { open = false; }
-        set(open);
+        set(false);
         toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true'));
+        window.addEventListener('pageshow', event => { if (event.persisted) set(false); });   // powrót „Wstecz” z pamięci przeglądarki
     }
     function initPromotion() {
         const dialog = document.getElementById('geo-promotion');

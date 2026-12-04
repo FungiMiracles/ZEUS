@@ -9,7 +9,8 @@
 
 /* Pasek ścieżki do hegemonii pod paskiem wiadomości */
 html body.game-app.game-navy.game-civic .game-shell:has(.game-sidebar)>.geo-path-bar{grid-column:1/-1}
-.geo-path-bar{position:relative;z-index:40;background:#122840;border-bottom:1px solid #0b1c2e;color:#e8eff8}
+/* 4 Dec 2026: nad lewym paskiem bocznym (z-index 1050) — dymki statusów wychodzą na jego obszar; pod szufladą paska na telefonie (1200) */
+.geo-path-bar{position:relative;z-index:1060;background:#122840;border-bottom:1px solid #0b1c2e;color:#e8eff8}
 .geo-path-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;margin:0;padding:4px 16px;border:0;border-radius:0;background:transparent;color:#e8eff8;font-size:12.5px;text-align:left;cursor:pointer}
 .geo-path-toggle:hover,.geo-path-toggle:focus-visible{background:#ffffff10}
 .geo-path-toggle img{width:18px;height:18px;filter:invert(83%) sepia(43%) saturate(700%) hue-rotate(354deg)}
