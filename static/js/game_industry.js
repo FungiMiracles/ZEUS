@@ -130,6 +130,8 @@ if(object.category==='factory'){
   if(object.onDemand)stats.append(tipRow('PACZKA.svg','na zamówienie'));
   else if(object.status==='pracuje')stats.append(tipRow('PACZKA.svg',`${number(object.quantity)} szt. / ${period(object.days)}`,'Produkcja'));
   else stats.append(tipRow('PAUZA.svg',null,object.health<=0?'Zniszczona':'Wstrzymana'+(object.pauseReason?' — '+object.pauseReason:'')));
+  // 4 Dec 2026: postęp zlecenia / zamówienia — procent z czasu produkcji (game.industry_service.order_progress, game.nuclear.factory_info)
+  if(object.orderProgress)stats.append(tipRow('PACZKA.svg',`Wyprodukowano: ${number(object.orderProgress.produced)} z ${number(object.orderProgress.ordered)} - ${object.orderProgress.percent}%`,'Postęp zlecenia produkcji'));
   stats.append(tipRow('ELEKTRYCZNOŚĆ.svg',`${number(object.currentEnergy??object.energy)} e/dzień`,'Zużycie energii'));}
 else if(object.category==='mine'){const working=object.ready&&object.health>0&&(object.effectiveDailyExtraction||0)>0;
   stats.append(tipRow('WYDOBYCIE.svg',`${number(object.effectiveDailyExtraction||0)} szt./dzień`,'Wydobycie'),tipRow(working?'OK.svg':'STOP.svg',null,'Status: '+object.status));}

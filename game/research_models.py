@@ -39,6 +39,8 @@ class AmmunitionFactory(db.Model):
     # 22 Nov 2026: zlecenie produkcji — liczba sztuk produktu, które fabryka ma jeszcze wyprodukować; po jej osiągnięciu
     # fabryka przechodzi w stan wstrzymania (paused). Wstrzymana fabryka pobiera połowę energii z czasu pracy.
     production_target=db.Column(db.Integer,nullable=True)
+    # 4 Dec 2026: liczba sztuk z bieżącego zlecenia (production_target = ile zostało); NULL — zlecenie sprzed migracji
+    production_ordered=db.Column(db.Integer,nullable=True)
     removed_at=db.Column(db.DateTime)
     production_progress=db.Column(db.Integer,nullable=False,default=0,server_default=db.text('0'))
     cycle_days=db.Column(db.Integer,nullable=False,default=0,server_default=db.text('0'))

@@ -183,6 +183,23 @@ class IndustryTests(CommerceFixture):
         self.assertEqual(db.session.get(ResourceStock,(1,'zelazo')).quantity,76)
         with self.assertRaises(FinanceError):self.operation(kind='launchers',level=2)
 
+    def test_order_progress_counts_units_and_time(self):
+        # 4 Dec 2026: „Wyprodukowano: X z Y - Z%” — procent z czasu produkcji (wyrzutnie: 1 szt. / 3 dni)
+        from game.industry_service import order_progress
+        self.full_power()
+        id=self.operation(kind='launchers',order=False)
+        self.operation('resume',object_id=id,quantity=2)
+        self.add_stock('zelazo',100);self.add_stock('ropa_naftowa',100);self.add_stock('chip_kerbit',10)
+        factory=db.session.get(AmmunitionFactory,id)
+        self.assertEqual(order_progress(factory),{'produced':0,'ordered':2,'percent':0})
+        settle_industry(db.session,1,NOW+timedelta(days=1));db.session.commit()
+        self.assertEqual(order_progress(db.session.get(AmmunitionFactory,id)),{'produced':0,'ordered':2,'percent':16})   # 1 z 6 dni
+        settle_industry(db.session,1,NOW+timedelta(days=4));db.session.commit()
+        self.assertEqual(order_progress(db.session.get(AmmunitionFactory,id)),{'produced':1,'ordered':2,'percent':66})   # 4 z 6 dni
+        settle_industry(db.session,1,NOW+timedelta(days=9));db.session.commit()
+        factory=db.session.get(AmmunitionFactory,id)
+        self.assertIsNone(order_progress(factory));self.assertIsNone(factory.production_ordered)   # zlecenie zrealizowane
+
     def test_launcher_factory_requires_missile_technology(self):
         account=db.session.get(ResearchAccount,1);nodes=dict(account.nodes);nodes['short_missiles']=0;account.nodes=nodes;db.session.commit()
         with self.assertRaises(FinanceError):self.operation(kind='launchers')

@@ -201,6 +201,10 @@ def factory_info(session, factory, now):
         next_at = start + timedelta(days=days * (order.produced + 1))
         done_at = start + timedelta(days=days * order.quantity)
         data['order'] = dict(id=order.id, quantity=order.quantity, produced=order.produced, nextAt=next_at.isoformat() + 'Z', doneAt=done_at.isoformat() + 'Z')
+        # 4 Dec 2026: postęp zamówienia dla podpowiedzi fabryki — procent z upływu czasu produkcji, nie z liczby sztuk
+        span = (done_at - start).total_seconds()
+        percent = 100 if span <= 0 else max(0, min(100, int((now - start).total_seconds() * 100 // span))) if now > start else 0
+        data['orderProgress'] = dict(produced=order.produced, ordered=order.quantity, percent=percent)
     return data
 
 

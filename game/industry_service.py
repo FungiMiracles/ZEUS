@@ -81,8 +81,23 @@ def idle_energy(f):
     if f.removed_at is not None or f.health<=0 or FACTORIES[f.kind].get('on_demand'):return Decimal(0)
     return Decimal(int(factory_energy(f)//2))
 def finish_order(session,country,f,rule):
-    f.paused=True;f.production_target=None;f.running=False
+    f.paused=True;f.production_target=None;f.production_ordered=None;f.running=False
     notify(session,country,FACTORIES[f.kind]['label']+f' #{f.id}: zlecenie produkcji zrealizowane — fabryka przeszła w stan wstrzymania.')
+def order_progress(f):
+    """4 Dec 2026: postęp zlecenia produkcji fabryki — {'produced','ordered','percent'} albo None (brak zlecenia).
+    Procent liczony z czasu pracy: pozostały czas = pozostałe sztuki × czas cyklu − dni bieżącego cyklu (fabryki z cyklem
+    jednodniowym: pozostałe dni produkcji przy pełnej wydajności), odniesiony do czasu całego zlecenia."""
+    if f.paused or not f.production_target or f.production_target<=0:return None
+    import math
+    rule=FACTORIES[f.kind]['levels'][f.level-1]
+    remaining=int(f.production_target);ordered=max(remaining,int(f.production_ordered or remaining))
+    if rule['days']==1:
+        per_day=max(1,int(rule['quantity']));total=math.ceil(ordered/per_day);left=math.ceil(remaining/per_day)
+    else:
+        cycle=int(f.cycle_days) if f.production_progress>0 and f.cycle_days else (30 if rule['days']=='month' else int(rule['days']))
+        total=ordered*cycle;left=max(0,remaining*cycle-int(f.production_progress or 0))
+    percent=0 if total<=0 else max(0,min(100,int((total-left)*100//total)))
+    return {'produced':ordered-remaining,'ordered':ordered,'percent':percent}
 def power_ready(p,moment=None):
     """29 Nov 2026: elektrownia ukończona (ready_at NULL — sprzed wprowadzenia czasu budowy)."""
     return p.ready_at is None or p.ready_at<=(moment or game_now())
@@ -519,14 +534,14 @@ def change_industry(user_id,data):
             elif action=='repair' and category=='power':
                 if obj.health==3:raise FinanceError('Elektrownia jest sprawna.')
                 cost=(obj.investment*Decimal(3-obj.health)/3).quantize(Decimal('.01'));obj.health=3
-            elif action=='pause' and category=='factory':obj.paused=True;obj.production_target=None;obj.running=False
+            elif action=='pause' and category=='factory':obj.paused=True;obj.production_target=None;obj.production_ordered=None;obj.running=False
             elif action=='resume' and category=='factory':
                 # 22 Nov 2026: wznowienie = zlecenie produkcji określonej liczby sztuk (po realizacji fabryka sama się wstrzymuje)
                 if FACTORIES[obj.kind].get('on_demand'):raise FinanceError('Ta fabryka produkuje na zamówienie.')
                 if obj.health<=0:raise FinanceError('Zniszczona fabryka nie może produkować.')
                 quantity=data.get('quantity')
                 if type(quantity) is not int or not 1<=quantity<=1000000000:raise FinanceError('Podaj liczbę sztuk do wyprodukowania (co najmniej 1).')
-                obj.paused=False;obj.production_target=quantity;obj.running=False
+                obj.paused=False;obj.production_target=quantity;obj.production_ordered=quantity;obj.running=False
             else:raise FinanceError('Nieprawidłowa operacja obiektu.')
             if host_removal:
                 budget=session.scalar(select(StateBudget).where(StateBudget.panstwo_id==country).order_by(StateBudget.id.desc()).limit(1))
@@ -566,7 +581,7 @@ def object_data(obj,category,powered=None):
         session=object_session(obj)
         missing={code:amount-available(session,obj.panstwo_id,code) for code,amount in spec['inputs'].items() if available(session,obj.panstwo_id,code)<amount} if obj.production_progress==0 else {}
         extra=dict(wasteFilter=bool(obj.waste_filter),degradation=int(obj.degradation_points or 0),
-                   wasteFilterCost=WASTE_FILTER_COSTS[obj.level-1] if not obj.waste_filter else None,paused=obj.paused,pauseReason=reason,target=obj.production_target,idleEnergy=float(idle_energy(obj)),currentEnergy=float(factory_energy(obj) if status=='pracuje' else idle_energy(obj)),energy=spec['energy'],product=spec['product'],quantity=spec['quantity'],days=spec['days'],missingInputs=missing,ready=True,progress=100,effectiveQuantity=spec['quantity'] if status=='pracuje' else 0)
+                   wasteFilterCost=WASTE_FILTER_COSTS[obj.level-1] if not obj.waste_filter else None,paused=obj.paused,pauseReason=reason,target=obj.production_target,idleEnergy=float(idle_energy(obj)),currentEnergy=float(factory_energy(obj) if status=='pracuje' else idle_energy(obj)),energy=spec['energy'],product=spec['product'],quantity=spec['quantity'],days=spec['days'],missingInputs=missing,orderProgress=order_progress(obj),ready=True,progress=100,effectiveQuantity=spec['quantity'] if status=='pracuje' else 0)
     elif category=='power':
         rule=POWER_PLANTS[obj.kind];label=rule['label'];icon=rule['icon'];health=obj.health*100/3
         status='w budowie' if not power_ready(obj) else 'zniszczona' if obj.health==0 else 'uszkodzona' if obj.health<3 else 'pracuje' if power_can_work(__import__('sqlalchemy.orm',fromlist=['object_session']).object_session(obj),obj) else 'brak paliwa'
